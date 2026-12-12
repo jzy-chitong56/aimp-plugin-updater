@@ -9,7 +9,7 @@ enum class TextId
 
 	ColPlugin, ColLocal, ColLatest, ColStatus,
 
-	BtnCheck, BtnUpdateSelected, BtnInstall, BtnOpenFolder, BtnClose,
+	BtnCheck, BtnUpdateSelected, BtnInstall, BtnOpenFolder, BtnOpenCache, BtnClearCache, BtnClose,
 
 	ChkAutoCheck, ChkAutoDownload, ChkAutoInstall,
 
@@ -33,6 +33,7 @@ enum class TextId
 	SelfName, SelfNoSource, SelfNotChecked,
 
 	MsgNoDownloadPending, ConfirmInstall, MsgSelfWillClose, MsgSelectPlugin,
+	ConfirmClearCache, MsgCacheEmpty, MsgCacheCleared,
 	ConfirmCloseWhileBusy,
 
 	ErrNoDownloadUrl, ErrInstallTimeout, ErrInstallCanceled, ErrPackageMissing,
