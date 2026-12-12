@@ -1,0 +1,890 @@
+#include "Updater.h"
+
+#include "Http.h"
+#include "Util.h"
+
+#include <shellapi.h>
+
+#include <algorithm>
+#include <ctime>
+#include <set>
+#include <thread>
+
+namespace
+{
+	const wchar_t* kSiteBase = L"https://aimp.ru";
+	const int kPageSize = 20;
+	const int kMaxPages = 40;
+	const int kInstallTimeoutMs = 60 * 1000;
+	const int kInstallPollMs = 250;
+
+	std::wstring Today()
+	{
+		SYSTEMTIME time = {};
+		GetLocalTime(&time);
+		wchar_t buffer[32];
+		swprintf(buffer, _countof(buffer), L"%04d-%02d-%02d %02d:%02d", time.wYear, time.wMonth, time.wDay,
+			time.wHour, time.wMinute);
+		return buffer;
+	}
+
+	std::wstring Compact(const std::wstring& text)
+	{
+		std::wstring result;
+		for (wchar_t c : text) {
+			if (iswalnum(c))
+				result += (wchar_t)towlower(c);
+		}
+		return result;
+	}
+
+	std::vector<std::wstring> Tokens(const std::wstring& text)
+	{
+		static const wchar_t* stopWords[] = {
+			L"aimp", L"plugin", L"plugins", L"for", L"the", L"addon", L"addons", L"extension", L"extensions"
+		};
+
+		std::vector<std::wstring> result;
+		std::wstring current;
+		for (wchar_t c : text) {
+			if (iswalnum(c)) {
+				current += (wchar_t)towlower(c);
+			} else if (!current.empty()) {
+				result.push_back(current);
+				current.clear();
+			}
+		}
+		if (!current.empty())
+			result.push_back(current);
+
+		result.erase(std::remove_if(result.begin(), result.end(), [&](const std::wstring& token) {
+			if (token.size() < 2)
+				return true;
+			for (const wchar_t* stopWord : stopWords) {
+				if (token == stopWord)
+					return true;
+			}
+			return false;
+		}), result.end());
+
+		return result;
+	}
+
+	double MatchScore(const std::wstring& left, const std::wstring& right)
+	{
+		std::wstring a = Compact(left);
+		std::wstring b = Compact(right);
+		if (a.empty() || b.empty())
+			return 0.0;
+		if (a == b)
+			return 1.0;
+		if (a.size() >= 4 && b.size() >= 4 && (a.find(b) != std::wstring::npos || b.find(a) != std::wstring::npos))
+			return 0.9;
+
+		std::vector<std::wstring> leftTokens = Tokens(left);
+		std::vector<std::wstring> rightTokens = Tokens(right);
+		if (leftTokens.empty() || rightTokens.empty())
+			return 0.0;
+
+		std::set<std::wstring> leftSet(leftTokens.begin(), leftTokens.end());
+		std::set<std::wstring> rightSet(rightTokens.begin(), rightTokens.end());
+
+		size_t common = 0;
+		for (const std::wstring& token : leftSet) {
+			if (rightSet.count(token))
+				++common;
+		}
+		size_t total = leftSet.size() + rightSet.size() - common;
+		return total == 0 ? 0.0 : (double)common / (double)total;
+	}
+
+	// 自身更新清单，支持 "version=1.2.0 / url=https://..." 或 {"version":"1.2.0","url":"https://..."}
+	void ParseSelfManifest(const std::wstring& text, Version& version, std::wstring& url)
+	{
+		auto valueOf = [&](const wchar_t* key) -> std::wstring {
+			size_t position = text.find(key);
+			if (position == std::wstring::npos)
+				return std::wstring();
+			position += wcslen(key);
+			while (position < text.size() && (text[position] == L' ' || text[position] == L'\t' ||
+				text[position] == L'"' || text[position] == L'\'' || text[position] == L'=' || text[position] == L':')) {
+				++position;
+			}
+			std::wstring value;
+			while (position < text.size()) {
+				wchar_t c = text[position];
+				if (c == L'\r' || c == L'\n' || c == L'"' || c == L',' || c == L'}')
+					break;
+				value += c;
+				++position;
+			}
+			return Trim(value);
+		};
+
+		version = ParseVersionString(valueOf(L"version"));
+		url = valueOf(L"url");
+	}
+
+	// 插件目录快照（路径/大小/修改时间），用来判断 AIMP 是否真的把包装进去了
+	void CollectTreeSignature(const std::wstring& dir, const std::wstring& prefix,
+		unsigned long long& hash, int& files)
+	{
+		WIN32_FIND_DATAW data = {};
+		HANDLE find = FindFirstFileW(JoinPath(dir, L"*").c_str(), &data);
+		if (find == INVALID_HANDLE_VALUE)
+			return;
+
+		do {
+			if (wcscmp(data.cFileName, L".") == 0 || wcscmp(data.cFileName, L"..") == 0)
+				continue;
+
+			const std::wstring path = JoinPath(dir, data.cFileName);
+			if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+				CollectTreeSignature(path, prefix + data.cFileName + L"/", hash, files);
+				continue;
+			}
+
+			++files;
+			hash = hash * 131 + std::hash<std::wstring>()(prefix + data.cFileName);
+			hash = hash * 131 + data.nFileSizeLow;
+			hash = hash * 131 + data.ftLastWriteTime.dwLowDateTime;
+		} while (FindNextFileW(find, &data));
+		FindClose(find);
+	}
+
+	std::wstring TreeSignature(const std::wstring& dir)
+	{
+		unsigned long long hash = 1469598103934665603ULL;
+		int files = 0;
+		CollectTreeSignature(dir, std::wstring(), hash, files);
+		return std::to_wstring(hash) + L":" + std::to_wstring(files);
+	}
+}
+
+void Updater::Initialize(const std::wstring& profile, const std::wstring& plugins,
+	const std::wstring& module, const std::wstring& moduleFile,
+	bool is64Bit, const std::wstring& self)
+{
+	profileDir = JoinPath(profile, L"PluginUpdater");
+	pluginsDir = StripTrailingSlashes(plugins);
+	cacheDir = JoinPath(profileDir, L"cache");
+	moduleDir = module;
+	modulePath = moduleFile;
+	selfFolder = self;
+	is64 = is64Bit;
+
+	EnsureDir(profileDir);
+	EnsureDir(cacheDir);
+
+	// 旧版本用过的暂存目录（重启安装方案）已废弃
+	DeleteTree(JoinPath(profileDir, L"pending"));
+	// 旧版本缓存过目录和自身清单，现在每次都联网取，清掉残留
+	DeleteFileW(JoinPath(cacheDir, L"catalog.txt").c_str());
+	DeleteFileW(JoinPath(cacheDir, L"self.txt").c_str());
+
+	config.SetPath(JoinPath(profileDir, L"updater.ini"));
+	state.lastCheck = config.GetString(L"general", L"LastCheck", L"");
+	selfManifestUrl = config.GetString(L"self", L"ManifestUrl", L"");
+
+	ReadDllVersion(modulePath, selfVersion, selfVersionText);
+	EvaluateItems(false);
+}
+
+void Updater::SetSelfManifestUrl(const std::wstring& url)
+{
+	selfManifestUrl = url;
+	config.SetString(L"self", L"ManifestUrl", url);
+}
+
+void Updater::SetPhase(const std::wstring& phase, const std::wstring& detail, int percent)
+{
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		state.phase = phase;
+		state.detail = detail;
+		state.percent = percent;
+	}
+	Notify();
+}
+
+void Updater::Notify()
+{
+	HWND window = notifyWindow.load();
+	if (window)
+		PostMessageW(window, kUpdaterNotifyMessage, 0, 0);
+}
+
+void Updater::Snapshot(std::vector<UpdateItem>& outItems, UpdateState& outState) const
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	outItems = items;
+	outState = state;
+}
+
+int Updater::DownloadedCount() const
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	int count = 0;
+	for (const UpdateItem& item : items) {
+		if (item.status == ItemStatus::Downloaded && !item.packagePath.empty())
+			++count;
+	}
+	return count;
+}
+
+bool Updater::FetchCatalog()
+{
+	std::vector<CatalogEntry> fetched;
+	std::set<int> seenIds;
+
+	for (int page = 0; page < kMaxPages; ++page) {
+		if (cancelFlag)
+			return false;
+
+		wchar_t url[512];
+		swprintf(url, _countof(url), L"%s/?do=catalog&os=desktop&id=2&pagesize=%d&page=%d", kSiteBase, kPageSize, page);
+
+		SetPhase(L"正在读取在线插件目录", L"第 " + std::to_wstring(page + 1) + L" 页", (std::min)(10 + page * 8, 55));
+
+		std::string html;
+		std::wstring error;
+		HttpOptions options;
+		options.cancel = &cancelFlag;
+		if (!HttpGetText(url, html, error, options)) {
+			if (fetched.empty()) {
+				std::lock_guard<std::mutex> lock(mutex);
+				state.failed++;
+				state.detail = error;
+				return false;
+			}
+			break;
+		}
+
+		std::vector<CatalogEntry> entries = ParseCatalogPage(html);
+		if (entries.empty())
+			break;
+
+		for (const CatalogEntry& entry : entries) {
+			if (seenIds.insert(entry.id).second)
+				fetched.push_back(entry);
+		}
+
+		if ((int)entries.size() < kPageSize)
+			break;
+	}
+
+	if (fetched.empty()) {
+		std::lock_guard<std::mutex> lock(mutex);
+		state.failed++;
+		state.detail = L"在线目录为空";
+		return false;
+	}
+
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		catalog = fetched;
+	}
+
+	return true;
+}
+
+bool Updater::EvaluateItems(bool allowNetwork)
+{
+	std::vector<LocalPlugin> locals = ScanInstalledPlugins(pluginsDir);
+	std::vector<UpdateItem> result;
+	result.reserve(locals.size() + 1);
+
+	std::vector<CatalogEntry> catalogCopy;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		catalogCopy = catalog;
+	}
+
+	for (const LocalPlugin& local : locals) {
+		if (cancelFlag)
+			return false;
+		if (!selfFolder.empty() && _wcsicmp(local.folder.c_str(), selfFolder.c_str()) == 0)
+			continue;
+
+		UpdateItem item;
+		item.local = local;
+
+		const CatalogEntry* best = nullptr;
+		std::wstring mapped = config.GetString(L"map", local.folder.c_str(), L"");
+		if (!mapped.empty()) {
+			int mappedId = _wtoi(mapped.c_str());
+			for (const CatalogEntry& entry : catalogCopy) {
+				if (entry.id == mappedId) {
+					best = &entry;
+					break;
+				}
+			}
+		}
+
+		if (!best) {
+			double bestScore = 0.0;
+			for (const CatalogEntry& entry : catalogCopy) {
+				double score = (std::max)(MatchScore(local.displayName, entry.title),
+					MatchScore(local.folder, entry.title));
+				if (score > bestScore) {
+					bestScore = score;
+					best = &entry;
+				}
+			}
+			if (bestScore < 0.5)
+				best = nullptr;
+		}
+
+		if (best) {
+			item.matched = true;
+			item.catalog = *best;
+			item.latestVersionText = best->version.valid ? best->version.ToString() : best->date;
+		}
+
+		if (!best) {
+			item.status = ItemStatus::NotMatched;
+			item.statusText = L"目录中没有对应记录";
+		} else if (!best->SupportsX86() && !is64) {
+			item.status = ItemStatus::Failed;
+			item.statusText = L"该插件不支持 32 位 AIMP";
+		} else if (is64 && !best->SupportsX64()) {
+			item.status = ItemStatus::Failed;
+			item.statusText = L"该插件不支持 64 位 AIMP";
+		} else {
+			Version localVersion = local.version;
+			if (!localVersion.valid) {
+				std::wstring recorded = config.GetString(L"installed", local.folder.c_str(), L"");
+				if (!recorded.empty())
+					localVersion = ParseVersionString(recorded);
+			}
+
+			if (best->version.valid && localVersion.valid) {
+				int compare = CompareVersions(best->version, localVersion);
+				if (compare > 0) {
+					item.status = ItemStatus::UpdateAvailable;
+					item.statusText = L"可更新 " + localVersion.ToString() + L" → " + best->version.ToString();
+				} else {
+					item.status = ItemStatus::UpToDate;
+					item.statusText = compare < 0 ? L"已是最新（本地版本更高）" : L"已是最新";
+				}
+			} else if (best->version.valid && !localVersion.valid) {
+				item.status = ItemStatus::Unknown;
+				item.statusText = L"本地版本未知，可手动更新";
+			} else {
+				// 目录里没有版本号，只能比对下载文件的指纹
+				std::wstring key = std::to_wstring(best->id);
+				std::wstring stored = config.GetString(L"etag", key.c_str(), L"");
+				if (stored.empty()) {
+					item.status = ItemStatus::Unknown;
+					item.statusText = L"目录无版本号，首次比对需要先更新一次";
+				} else if (!allowNetwork || cancelFlag) {
+					item.status = ItemStatus::Unknown;
+					item.statusText = L"点击“检查更新”比对文件指纹";
+				} else {
+					SetPhase(L"正在比对文件指纹", best->title, 60);
+
+					std::wstring url = std::wstring(kSiteBase) + best->downloadPath;
+					std::wstring error;
+					HttpHeaders headers;
+					HttpOptions options;
+					options.cancel = &cancelFlag;
+					if (HttpGetHeaders(url, headers, error, options) && !headers.etag.empty()) {
+						if (_wcsicmp(headers.etag.c_str(), stored.c_str()) != 0) {
+							item.status = ItemStatus::UpdateAvailable;
+							item.statusText = L"可更新（文件已变化）";
+						} else {
+							item.status = ItemStatus::UpToDate;
+							item.statusText = L"已是最新";
+						}
+					} else {
+						item.status = ItemStatus::Unknown;
+						item.statusText = L"无法获取在线文件信息";
+					}
+				}
+			}
+		}
+
+		// 已有下载好的包（上次没安装）
+		std::wstring package = JoinPath(cacheDir, std::to_wstring(item.catalog.id) + L".aimppack");
+		if (item.matched && item.status == ItemStatus::UpdateAvailable && FileExists(package)) {
+			item.status = ItemStatus::Downloaded;
+			item.statusText = L"已下载，点击“安装已下载”";
+			item.packagePath = package;
+			item.percent = 100;
+		}
+
+		result.push_back(item);
+	}
+
+	// 更新器自身
+	UpdateItem self;
+	self.isSelf = true;
+	self.matched = true;
+	self.local.folder = selfFolder;
+	self.local.displayName = L"AIMP 插件更新器（自身）";
+	self.local.version = selfVersion;
+	self.local.versionText = selfVersionText.empty() ? L"?" : selfVersionText;
+	self.catalog.title = L"AIMP Plugin Updater";
+	if (selfLatestVersion.valid) {
+		self.latestVersionText = selfLatestVersion.ToString();
+		if (selfVersion.valid && CompareVersions(selfLatestVersion, selfVersion) > 0) {
+			self.status = ItemStatus::UpdateAvailable;
+			self.statusText = L"可更新 " + selfVersionText + L" → " + selfLatestVersion.ToString();
+		} else {
+			self.status = ItemStatus::UpToDate;
+			self.statusText = L"已是最新";
+		}
+	} else {
+		self.status = ItemStatus::Unknown;
+		self.statusText = selfManifestUrl.empty() ? L"未配置自身更新源（见 updater.ini）" : L"尚未检查自身更新";
+	}
+
+	{
+		std::wstring selfPackage = JoinPath(cacheDir, L"self.aimppack");
+		if (self.status == ItemStatus::UpdateAvailable && FileExists(selfPackage)) {
+			self.status = ItemStatus::Downloaded;
+			self.statusText = L"已下载，点击“安装已下载”";
+			self.packagePath = selfPackage;
+			self.percent = 100;
+		}
+	}
+
+	result.push_back(self);
+
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		items = result;
+	}
+	return true;
+}
+
+bool Updater::DownloadItem(UpdateItem& item)
+{
+	const std::wstring folder = item.local.folder;
+	const bool self = item.isSelf;
+	const std::wstring url = self ? selfDownloadUrl : (std::wstring(kSiteBase) + item.catalog.downloadPath);
+	const std::wstring packageFile = self ? JoinPath(cacheDir, L"self.aimppack") :
+		JoinPath(cacheDir, std::to_wstring(item.catalog.id) + L".aimppack");
+	const std::wstring title = self ? L"AIMP 插件更新器" : item.catalog.title;
+
+	if (url.empty()) {
+		std::lock_guard<std::mutex> lock(mutex);
+		state.failed++;
+		state.detail = L"没有可用的下载地址";
+		return false;
+	}
+
+	auto setStatus = [&](ItemStatus status, const std::wstring& text, int percent) {
+		std::lock_guard<std::mutex> lock(mutex);
+		for (UpdateItem& current : items) {
+			if (current.isSelf == self && current.local.folder == folder) {
+				current.status = status;
+				current.statusText = text;
+				current.percent = percent;
+				if (status == ItemStatus::Downloaded)
+					current.packagePath = packageFile;
+				break;
+			}
+		}
+	};
+
+	SetPhase(L"正在下载 " + title, L"", 0);
+	setStatus(ItemStatus::Downloading, L"正在下载…", 0);
+
+	HttpHeaders headers;
+	std::wstring error;
+	int lastPercent = -1;
+	HttpOptions options;
+	options.cancel = &cancelFlag;
+	options.progress = [&](long long done, long long total) -> bool {
+		int percent = total > 0 ? (int)(done * 100 / total) : 0;
+		if (percent != lastPercent) {
+			lastPercent = percent;
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				state.percent = percent;
+				state.detail = title + L" " + std::to_wstring(percent) + L"%";
+				for (UpdateItem& current : items) {
+					if (current.isSelf == self && current.local.folder == folder) {
+						current.percent = percent;
+						break;
+					}
+				}
+			}
+			Notify();
+		}
+		return !cancelFlag;
+	};
+
+	if (!HttpDownloadFile(url, packageFile, error, options, &headers)) {
+		if (cancelFlag) {
+			setStatus(ItemStatus::UpdateAvailable, L"已取消", 0);
+		} else {
+			setStatus(ItemStatus::Failed, L"下载失败：" + error, 0);
+			DeleteFileW(packageFile.c_str());
+		}
+		return false;
+	}
+
+	if (!self) {
+		if (!headers.etag.empty())
+			config.SetString(L"etag", std::to_wstring(item.catalog.id).c_str(), headers.etag);
+		config.SetString(L"map", folder.c_str(), std::to_wstring(item.catalog.id));
+		if (item.catalog.version.valid)
+			config.SetString(L"installed", folder.c_str(), item.catalog.version.ToString());
+	}
+
+	setStatus(ItemStatus::Downloaded, L"已下载，点击“安装已下载”", 100);
+	item.status = ItemStatus::Downloaded;
+	item.packagePath = packageFile;
+	return true;
+}
+
+bool Updater::CheckSelfUpdate()
+{
+	if (selfManifestUrl.empty())
+		return false;
+	if (cancelFlag)
+		return false;
+
+	SetPhase(L"正在检查更新器自身", L"", 58);
+
+	std::string text;
+	std::wstring error;
+	HttpOptions options;
+	options.cancel = &cancelFlag;
+	if (!HttpGetText(selfManifestUrl, text, error, options))
+		return false;
+
+	Version version;
+	std::wstring url;
+	ParseSelfManifest(Utf8ToWide(text), version, url);
+	if (!version.valid || url.empty())
+		return false;
+
+	selfLatestVersion = version;
+	selfDownloadUrl = url;
+	return true;
+}
+
+bool Updater::Check()
+{
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if (state.busy)
+			return false;
+		state.busy = true;
+		state.failed = 0;
+		state.percent = 0;
+		state.phase = L"正在检查更新";
+		state.detail.clear();
+	}
+	cancelFlag = false;
+	Notify();
+
+	bool ok = FetchCatalog();
+	if (cancelFlag) {
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			state.busy = false;
+			state.phase = L"已取消";
+		}
+		Notify();
+		return false;
+	}
+
+	CheckSelfUpdate();
+	if (cancelFlag) {
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			state.busy = false;
+			state.phase = L"已取消";
+		}
+		Notify();
+		return false;
+	}
+
+	EvaluateItems(true);
+	Notify();
+
+	bool autoDownload = config.GetBool(L"general", L"AutoDownload", true);
+	if (ok && autoDownload) {
+		std::vector<size_t> queue;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			for (size_t i = 0; i < items.size(); ++i) {
+				if (items[i].status == ItemStatus::UpdateAvailable)
+					queue.push_back(i);
+			}
+		}
+
+		for (size_t index : queue) {
+			if (cancelFlag)
+				break;
+
+			UpdateItem item;
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				if (index >= items.size() || items[index].status != ItemStatus::UpdateAvailable)
+					continue;
+				item = items[index];
+			}
+			DownloadItem(item);
+		}
+	}
+
+	bool autoInstall = config.GetBool(L"general", L"AutoInstall", false);
+	if (autoInstall && !cancelFlag && DownloadedCount() > 0) {
+		std::wstring ignored;
+		InstallDownloaded(ignored);
+		if (HasSelfUpdate())
+			InstallSelf(true, ignored);
+	}
+
+	config.SetString(L"general", L"LastCheck", Today());
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		state.busy = false;
+		state.percent = 100;
+		state.phase = ok ? L"检查完成" : L"检查失败";
+		state.detail.clear();
+		state.lastCheck = Today();
+	}
+	Notify();
+	return ok;
+}
+
+bool Updater::DownloadOne(const std::wstring& folder)
+{
+	UpdateItem item;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if (state.busy)
+			return false;
+		for (const UpdateItem& current : items) {
+			if (current.local.folder == folder) {
+				item = current;
+				break;
+			}
+		}
+		if (item.local.folder.empty() || !item.matched)
+			return false;
+		if (item.status == ItemStatus::Downloaded)
+			return true;
+		state.busy = true;
+	}
+	cancelFlag = false;
+	Notify();
+
+	bool ok = DownloadItem(item);
+
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		state.busy = false;
+		state.percent = 100;
+		state.detail.clear();
+		state.phase = ok ? L"已下载，可以安装" : L"下载失败";
+	}
+	Notify();
+	return ok;
+}
+
+bool Updater::InstallPackage(const std::wstring& packagePath, std::wstring& error)
+{
+	if (!FileExists(packagePath)) {
+		error = L"安装包不存在: " + packagePath;
+		return false;
+	}
+
+	// 交给 AIMP 官方安装程序（.aimppack 关联），由 AIMP 自己解包并加载插件
+	SHELLEXECUTEINFOW info = {};
+	info.cbSize = sizeof(info);
+	info.fMask = SEE_MASK_NOASYNC;
+	info.lpVerb = L"open";
+	info.lpFile = packagePath.c_str();
+	info.nShow = SW_SHOWNORMAL;
+	if (ShellExecuteExW(&info) && (INT_PTR)info.hInstApp > 32)
+		return true;
+
+	// 没注册关联时，直接让当前 AIMP 打开这个包
+	wchar_t exePath[MAX_PATH] = {};
+	GetModuleFileNameW(nullptr, exePath, _countof(exePath));
+	std::wstring commandLine = L"\"" + std::wstring(exePath) + L"\" \"" + packagePath + L"\"";
+
+	STARTUPINFOW startup = {};
+	startup.cb = sizeof(startup);
+	PROCESS_INFORMATION process = {};
+	std::vector<wchar_t> buffer(commandLine.begin(), commandLine.end());
+	buffer.push_back(L'\0');
+
+	if (CreateProcessW(exePath, buffer.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr,
+		&startup, &process)) {
+		CloseHandle(process.hThread);
+		CloseHandle(process.hProcess);
+		return true;
+	}
+
+	error = L"无法把安装包交给 AIMP（错误码 " + std::to_wstring(GetLastError()) + L"）";
+	return false;
+}
+
+bool Updater::WaitForInstallChange(const std::wstring& before, int timeoutMs,
+	const std::function<void()>& pump)
+{
+	const ULONGLONG start = GetTickCount64();
+	while (GetTickCount64() - start < (ULONGLONG)timeoutMs) {
+		Sleep(kInstallPollMs);
+		if (pump)
+			pump();
+		if (cancelFlag)
+			return false;
+		if (TreeSignature(pluginsDir) != before)
+			return true;
+	}
+	return false;
+}
+
+bool Updater::InstallDownloaded(std::wstring& error, const std::function<void()>& pump)
+{
+	std::vector<std::wstring> packages;
+	std::vector<std::wstring> names;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if (state.busy)
+			return false;
+		state.busy = true;
+		state.failed = 0;
+		state.detail.clear();
+
+		for (const UpdateItem& item : items) {
+			if (item.isSelf)
+				continue;
+			if (item.status == ItemStatus::Downloaded && !item.packagePath.empty()) {
+				packages.push_back(item.packagePath);
+				names.push_back(item.local.displayName);
+			}
+		}
+	}
+
+	if (packages.empty()) {
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			state.busy = false;
+		}
+		error = L"没有已下载的更新";
+		Notify();
+		return false;
+	}
+
+	// AIMP 官方安装器一次只处理一个包，所以按顺序交：一个装完（目录真的变了）再交下一个
+	bool allOk = true;
+	for (size_t i = 0; i < packages.size(); ++i) {
+		if (cancelFlag) {
+			allOk = false;
+			error = L"安装被取消";
+			break;
+		}
+
+		const std::wstring progress = std::to_wstring(i + 1) + L"/" + std::to_wstring(packages.size());
+		SetPhase(L"交给 AIMP 安装（" + progress + L"）", names[i],
+			(int)(i * 100 / packages.size()));
+
+		const std::wstring before = TreeSignature(pluginsDir);
+		std::wstring oneError;
+		if (!InstallPackage(packages[i], oneError)) {
+			allOk = false;
+			error = oneError;
+			break;
+		}
+
+		SetPhase(L"等待 AIMP 完成安装（" + progress + L"）",
+			names[i] + L" · 若 AIMP 弹确认框请点安装", (int)(i * 100 / packages.size()));
+
+		if (!WaitForInstallChange(before, kInstallTimeoutMs, pump)) {
+			allOk = false;
+			error = L"“" + names[i] + L"” 在 60 秒内没有安装完成，后面的包没有继续交给 AIMP";
+			break;
+		}
+
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			for (UpdateItem& item : items) {
+				if (!item.isSelf && item.packagePath == packages[i]) {
+					item.statusText = L"已由 AIMP 安装";
+					item.packagePath.clear();
+				}
+			}
+		}
+		Notify();
+	}
+
+	// 装完重新读一遍本地版本
+	EvaluateItems(false);
+
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		state.busy = false;
+		state.percent = 100;
+		state.phase = allOk ? L"安装完成，已重新读取本地版本" : L"安装未全部完成";
+		state.detail = allOk ? std::wstring() : error;
+	}
+	Notify();
+	return allOk;
+}
+
+bool Updater::HasSelfUpdate() const
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	for (const UpdateItem& item : items) {
+		if (item.isSelf && item.status == ItemStatus::Downloaded && !item.packagePath.empty())
+			return true;
+	}
+	return false;
+}
+
+bool Updater::InstallSelf(bool delayed, std::wstring& error)
+{
+	const std::wstring package = JoinPath(cacheDir, L"self.aimppack");
+	if (!FileExists(package)) {
+		error = L"没有已下载的更新器更新包";
+		return false;
+	}
+
+	if (!delayed)
+		return InstallPackage(package, error);
+
+	// 延迟几秒再交给系统关联：此时本窗口已关闭、DLL 调用栈已退出，
+	// AIMP 卸载旧插件不会打断正在执行的更新器代码。
+	std::wstring commandLine = L"cmd.exe /c ping -n 4 127.0.0.1 >nul & start \"\" \"" + package + L"\"";
+	STARTUPINFOW startup = {};
+	startup.cb = sizeof(startup);
+	startup.dwFlags = STARTF_USESHOWWINDOW;
+	startup.wShowWindow = SW_HIDE;
+	PROCESS_INFORMATION process = {};
+
+	std::vector<wchar_t> buffer(commandLine.begin(), commandLine.end());
+	buffer.push_back(L'\0');
+
+	if (!CreateProcessW(nullptr, buffer.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+		nullptr, nullptr, &startup, &process)) {
+		error = L"无法启动自身更新（错误码 " + std::to_wstring(GetLastError()) + L"）";
+		return false;
+	}
+
+	CloseHandle(process.hThread);
+	CloseHandle(process.hProcess);
+
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		for (UpdateItem& item : items) {
+			if (item.isSelf) {
+				item.statusText = L"已安排安装，本窗口关闭后由 AIMP 完成";
+				item.packagePath.clear();
+			}
+		}
+		state.phase = L"更新器将在窗口关闭后自行安装";
+		state.detail.clear();
+	}
+	Notify();
+	return true;
+}
