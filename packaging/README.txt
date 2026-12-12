@@ -1,7 +1,7 @@
-AIMP 插件更新器 1.1.0
+AIMP 插件更新器 1.0.0
 
 安装
-  选项 → 插件 → 安装，选择 aimp_plugin_updater-1.1.0.aimppack。
+  选项 → 插件 → 安装，选择 aimp_plugin_updater-1.0.0.aimppack。
   首次装上后重启一次 AIMP，让它把插件加载进来。
 
 使用
