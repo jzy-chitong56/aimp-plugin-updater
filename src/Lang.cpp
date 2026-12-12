@@ -141,6 +141,7 @@ namespace
 		{ TextId::ReportIgnored, L"· 忽略名单 {0} 个", L"· {0} ignored by you" },
 		{ TextId::ReportFailed, L"· 下载/安装失败 {0} 个：{1}", L"· {0} download/install failure(s): {1}" },
 		{ TextId::ReportUnknown, L"· 版本无法判断 {0} 个", L"· {0} with unknown version" },
+		{ TextId::ReportScanDirs, L"实际扫描目录：\n{0}", L"Folders actually scanned:\n{0}" },
 		{ TextId::ReportHint, L"列表里右键可把插件加入忽略名单。", L"Right-click a row to add that plugin to the ignore list." },
 
 		{ TextId::PluginShortDesc, L"自动检查并安装 aimp.ru 插件目录中的新版本",

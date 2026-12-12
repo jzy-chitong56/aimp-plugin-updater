@@ -41,7 +41,7 @@ enum class TextId
 
 	MenuIgnore, MenuRestore,
 	ReportChecked, ReportUpdatable, ReportDownloaded, ReportLatest,
-	ReportNotInCatalog, ReportIgnored, ReportFailed, ReportUnknown, ReportHint,
+	ReportNotInCatalog, ReportIgnored, ReportFailed, ReportUnknown, ReportHint, ReportScanDirs,
 
 	PluginShortDesc, PluginFullDesc
 };

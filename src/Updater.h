@@ -76,6 +76,7 @@ public:
 	void Snapshot(std::vector<UpdateItem>& items, UpdateState& state) const;
 	int DownloadedCount() const;
 	const std::wstring& PluginsDir() const { return pluginsDir; }
+	const std::vector<std::wstring>& PluginDirectories() const { return pluginDirectories; }
 	const std::wstring& CacheDir() const { return cacheDir; }
 	// 忽略名单（本地持久化到 updater.ini 的 [ignore]）
 	bool IsIgnored(const std::wstring& folder) const;

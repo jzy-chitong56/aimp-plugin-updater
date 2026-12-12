@@ -661,7 +661,7 @@ bool Updater::Check()
 		}
 	}
 
-	bool autoInstall = config.GetBool(L"general", L"AutoInstall", false);
+	bool autoInstall = config.GetBool(L"general", L"AutoInstall", true);
 	if (autoInstall && !cancelFlag && DownloadedCount() > 0) {
 		std::wstring ignored;
 		InstallDownloaded(ignored);

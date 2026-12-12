@@ -124,12 +124,30 @@ public:
 		if (pluginsDir.empty() || profileDir.empty())
 			return E_FAIL;
 
-		std::vector<std::wstring> pluginDirectories = { pluginsDir };
+		std::vector<std::wstring> pluginDirectories;
+		auto addPluginDirectory = [&](const std::wstring& path) {
+			const std::wstring normalized = StripTrailingSlashes(path);
+			if (normalized.empty())
+				return;
+			for (const std::wstring& existing : pluginDirectories) {
+				if (_wcsicmp(existing.c_str(), normalized.c_str()) == 0)
+					return;
+			}
+			pluginDirectories.push_back(normalized);
+		};
+
+		addPluginDirectory(pluginsDir);
+		addPluginDirectory(JoinPath(profileDir, L"Plugins"));
+
 		wchar_t aimpExe[MAX_PATH] = {};
 		GetModuleFileNameW(nullptr, aimpExe, _countof(aimpExe));
-		const std::wstring programPlugins = JoinPath(DirName(aimpExe), L"Plugins");
-		if (_wcsicmp(StripTrailingSlashes(pluginsDir).c_str(), programPlugins.c_str()) != 0)
-			pluginDirectories.push_back(programPlugins);
+		addPluginDirectory(JoinPath(DirName(aimpExe), L"Plugins"));
+
+		std::wstring modulePlugins = DirName(g_moduleDir);
+		if (_wcsicmp(BaseName(g_moduleDir).c_str(), L"x64") == 0)
+			modulePlugins = DirName(modulePlugins);
+		if (_wcsicmp(BaseName(modulePlugins).c_str(), L"Plugins") == 0)
+			addPluginDirectory(modulePlugins);
 
 		selfFolder = BaseName(g_moduleDir);
 		if (_wcsicmp(selfFolder.c_str(), L"x64") == 0)

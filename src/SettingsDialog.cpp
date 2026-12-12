@@ -179,12 +179,15 @@ void SettingsDialog::CreateControls()
 	ListView_SetExtendedListViewStyle(list,
 		LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP | LVS_EX_CHECKBOXES);
 
+	const TextId columnIds[] = { TextId::ColPlugin, TextId::ColLocal, TextId::ColLatest, TextId::ColStatus };
 	const int columnWidths[] = { 320, 100, 110, 300 };
 	for (int i = 0; i < 4; ++i) {
 		LVCOLUMNW column = {};
-		column.mask = LVCF_WIDTH | LVCF_SUBITEM;
+		column.mask = LVCF_WIDTH | LVCF_SUBITEM | LVCF_TEXT | LVCF_FMT;
 		column.cx = Scale(columnWidths[i]);
 		column.iSubItem = i;
+		column.fmt = LVCFMT_LEFT;
+		column.pszText = const_cast<wchar_t*>(Tr(columnIds[i]));
 		ListView_InsertColumn(list, i, &column);
 	}
 
@@ -233,7 +236,7 @@ void SettingsDialog::CreateControls()
 	Config& config = updater.GetConfig();
 	Button_SetCheck(autoCheckBox, config.GetBool(L"general", L"AutoCheck", true) ? BST_CHECKED : BST_UNCHECKED);
 	Button_SetCheck(autoDownloadBox, config.GetBool(L"general", L"AutoDownload", true) ? BST_CHECKED : BST_UNCHECKED);
-	Button_SetCheck(autoInstallBox, config.GetBool(L"general", L"AutoInstall", false) ? BST_CHECKED : BST_UNCHECKED);
+	Button_SetCheck(autoInstallBox, config.GetBool(L"general", L"AutoInstall", true) ? BST_CHECKED : BST_UNCHECKED);
 
 	if (font) {
 		for (HWND control : { list, progress, summary, status, checkButton, updateButton, installButton,
@@ -262,7 +265,8 @@ void SettingsDialog::UpdateTexts()
 	const TextId columnIds[] = { TextId::ColPlugin, TextId::ColLocal, TextId::ColLatest, TextId::ColStatus };
 	for (int i = 0; i < 4; ++i) {
 		LVCOLUMNW column = {};
-		column.mask = LVCF_TEXT;
+		column.mask = LVCF_TEXT | LVCF_FMT;
+		column.fmt = LVCFMT_LEFT;
 		column.pszText = const_cast<wchar_t*>(Tr(columnIds[i]));
 		ListView_SetColumn(list, i, &column);
 	}
@@ -573,6 +577,13 @@ void SettingsDialog::ShowReport()
 	add(TextId::ReportUnknown, unknown);
 	if (failed > 0)
 		text += L"\n" + Format(TextId::ReportFailed, { std::to_wstring(failed), failedNames });
+	std::wstring scanDirs;
+	for (const std::wstring& dir : updater.PluginDirectories()) {
+		if (!scanDirs.empty())
+			scanDirs += L"\n";
+		scanDirs += dir;
+	}
+	text += L"\n\n" + Format(TextId::ReportScanDirs, { scanDirs });
 	text += L"\n\n" + std::wstring(Tr(TextId::ReportHint));
 
 	MessageBoxW(window, text.c_str(), Tr(TextId::AppTitle), MB_ICONINFORMATION);
