@@ -119,40 +119,12 @@ public:
 		if (this->core)
 			this->core->AddRef();
 
-		std::wstring pluginsDir = GetCorePath(core, AIMP_CORE_PATH_PLUGINS);
-		std::wstring profileDir = GetCorePath(core, AIMP_CORE_PATH_PROFILE);
-		if (pluginsDir.empty() || profileDir.empty())
+		const std::wstring profileDir = GetCorePath(core, AIMP_CORE_PATH_PROFILE);
+		if (profileDir.empty())
 			return E_FAIL;
 
-		std::vector<std::wstring> pluginDirectories;
-		auto addPluginDirectory = [&](const std::wstring& path) {
-			const std::wstring normalized = StripTrailingSlashes(path);
-			if (normalized.empty())
-				return;
-			for (const std::wstring& existing : pluginDirectories) {
-				if (_wcsicmp(existing.c_str(), normalized.c_str()) == 0)
-					return;
-			}
-			pluginDirectories.push_back(normalized);
-		};
-
-		addPluginDirectory(pluginsDir);
-		addPluginDirectory(JoinPath(profileDir, L"Plugins"));
-
-		wchar_t aimpExe[MAX_PATH] = {};
-		GetModuleFileNameW(nullptr, aimpExe, _countof(aimpExe));
-		addPluginDirectory(JoinPath(DirName(aimpExe), L"Plugins"));
-
-		// 某些安装方式下进程路径会指向启动器；AIMP 的 Langs 目录也能反推出安装根目录。
-		const std::wstring langsDir = GetCorePath(core, AIMP_CORE_PATH_LANGS);
-		if (!langsDir.empty())
-			addPluginDirectory(JoinPath(DirName(langsDir), L"Plugins"));
-
-		std::wstring modulePlugins = DirName(g_moduleDir);
-		if (_wcsicmp(BaseName(g_moduleDir).c_str(), L"x64") == 0)
-			modulePlugins = DirName(modulePlugins);
-		if (_wcsicmp(BaseName(modulePlugins).c_str(), L"Plugins") == 0)
-			addPluginDirectory(modulePlugins);
+		// 只管理用户插件目录，不扫描 AIMP 安装目录里的官方插件。
+		const std::vector<std::wstring> pluginDirectories = { JoinPath(profileDir, L"Plugins") };
 
 		selfFolder = BaseName(g_moduleDir);
 		if (_wcsicmp(selfFolder.c_str(), L"x64") == 0)

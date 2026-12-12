@@ -21,6 +21,7 @@ private:
 	void Refresh();
 	void StartWorker(std::function<void()> task);
 	void UpdateButtons();
+	std::vector<std::wstring> CheckedUpdatableFolders();
 	void OnUpdateSelected();
 	void OnInstall();
 	void OnCheck();

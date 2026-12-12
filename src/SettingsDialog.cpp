@@ -392,6 +392,31 @@ void SettingsDialog::StartWorker(std::function<void()> task)
 	});
 }
 
+std::vector<std::wstring> SettingsDialog::CheckedUpdatableFolders()
+{
+	std::vector<UpdateItem> items;
+	UpdateState state;
+	updater.Snapshot(items, state);
+
+	std::vector<std::wstring> folders;
+	const int rows = ListView_GetItemCount(list);
+	for (int row = 0; row < rows; ++row) {
+		if (!ListView_GetCheckState(list, row))
+			continue;
+
+		LVITEMW entry = {};
+		entry.mask = LVIF_PARAM;
+		entry.iItem = row;
+		if (!ListView_GetItem(list, &entry) || entry.lParam < 0 || (size_t)entry.lParam >= items.size())
+			continue;
+
+		const UpdateItem& item = items[(size_t)entry.lParam];
+		if (item.downloadable && item.status != ItemStatus::Downloaded && !item.local.folder.empty())
+			folders.push_back(item.local.folder);
+	}
+	return folders;
+}
+
 void SettingsDialog::UpdateButtons()
 {
 	std::vector<UpdateItem> items;
@@ -402,14 +427,7 @@ void SettingsDialog::UpdateButtons()
 	EnableWindow(checkButton, !busy);
 	EnableWindow(updateButton, !busy);
 
-	bool canUpdate = false;
-	const int rows = (std::min)((int)items.size(), ListView_GetItemCount(list));
-	for (int i = 0; i < rows; ++i) {
-		if (ListView_GetCheckState(list, i) && items[i].downloadable) {
-			canUpdate = true;
-			break;
-		}
-	}
+	const bool canUpdate = !CheckedUpdatableFolders().empty();
 	EnableWindow(updateButton, !busy && canUpdate);
 	EnableWindow(installButton, !busy && updater.DownloadedCount() > 0);
 	EnableWindow(clearButton, !busy);
@@ -496,18 +514,17 @@ void SettingsDialog::OnUpdateSelected()
 	if (snapshotState.busy)
 		return;
 
-	std::vector<std::wstring> folders;
-	const int rows = (std::min)((int)items.size(), ListView_GetItemCount(list));
-	for (int i = 0; i < rows; ++i) {
-		if (!items[i].downloadable || items[i].status == ItemStatus::Downloaded)
-			continue;
-		if (!ListView_GetCheckState(list, i))
-			continue;
-		folders.push_back(items[i].local.folder);
-	}
-
+	std::vector<std::wstring> folders = CheckedUpdatableFolders();
 	if (folders.empty()) {
-		MessageBoxW(window, Tr(TextId::MsgSelectPlugin), Tr(TextId::AppTitle), MB_ICONINFORMATION);
+		bool anyChecked = false;
+		for (int row = 0; row < ListView_GetItemCount(list); ++row) {
+			if (ListView_GetCheckState(list, row)) {
+				anyChecked = true;
+				break;
+			}
+		}
+		MessageBoxW(window, Tr(anyChecked ? TextId::MsgNoCheckedUpdate : TextId::MsgSelectPlugin),
+			Tr(TextId::AppTitle), MB_ICONINFORMATION);
 		return;
 	}
 
