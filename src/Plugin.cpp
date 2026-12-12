@@ -5,8 +5,10 @@
 #include <thread>
 
 #include "apiCore.h"
+#include "apiMUI.h"
 #include "apiPlugin.h"
 
+#include "Lang.h"
 #include "SettingsDialog.h"
 #include "Updater.h"
 #include "Util.h"
@@ -24,6 +26,23 @@ namespace
 			if (value->GetData())
 				result = value->GetData();
 			value->Release();
+		}
+		return result;
+	}
+
+	// AIMP 当前的界面语言名（如 "简体中文" / "English" / "Русский"）
+	std::wstring GetAimpLanguageName(IAIMPCore* core)
+	{
+		std::wstring result;
+		IAIMPServiceMUI* mui = nullptr;
+		if (core && SUCCEEDED(core->QueryInterface(IID_IAIMPServiceMUI, (void**)&mui)) && mui) {
+			IAIMPString* name = nullptr;
+			if (SUCCEEDED(mui->GetName(&name)) && name) {
+				if (name->GetData())
+					result = name->GetData();
+				name->Release();
+			}
+			mui->Release();
 		}
 		return result;
 	}
@@ -76,15 +95,13 @@ public:
 	{
 		switch (index) {
 		case AIMP_PLUGIN_INFO_NAME:
-			return const_cast<TChar*>(L"AIMP 插件更新器");
+			return const_cast<TChar*>(L"AIMP Plugin Updater");
 		case AIMP_PLUGIN_INFO_AUTHOR:
 			return const_cast<TChar*>(L"Plugin Updater");
 		case AIMP_PLUGIN_INFO_SHORT_DESCRIPTION:
-			return const_cast<TChar*>(L"自动检查并安装 aimp.ru 插件目录中的新版本");
+			return const_cast<TChar*>(Tr(TextId::PluginShortDesc));
 		case AIMP_PLUGIN_INFO_FULL_DESCRIPTION:
-			return const_cast<TChar*>(
-				L"读取本地已安装的插件版本，与 aimp.ru 插件目录比对，有新版本时静默下载，"
-				L"再交给 AIMP 官方安装程序完成安装（无需重启）。也可通过清单检查更新器自身。");
+			return const_cast<TChar*>(Tr(TextId::PluginFullDesc));
 		default:
 			return nullptr;
 		}
@@ -114,6 +131,10 @@ public:
 		GetModuleFileNameW(g_instance, moduleFile, _countof(moduleFile));
 
 		updater.Initialize(profileDir, pluginsDir, g_moduleDir, moduleFile, sizeof(void*) == 8, selfFolder);
+
+		InitLanguage(updater.GetConfig().GetString(L"general", L"Language", L"auto"),
+			GetAimpLanguageName(core));
+		updater.RefreshTexts();
 
 		if (updater.GetConfig().GetBool(L"general", L"AutoCheck", true)) {
 			autoCheckThread = std::thread([this]() {
