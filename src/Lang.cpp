@@ -26,6 +26,8 @@ namespace
 		{ TextId::BtnUpdateSelected, L"更新所选", L"Update selected" },
 		{ TextId::BtnInstall, L"安装已下载", L"Install downloaded" },
 		{ TextId::BtnOpenFolder, L"打开插件目录", L"Open plugin folder" },
+		{ TextId::BtnOpenCache, L"打开下载目录", L"Open download folder" },
+		{ TextId::BtnClearCache, L"清理下载", L"Clear downloads" },
 		{ TextId::BtnClose, L"关闭", L"Close" },
 
 		{ TextId::ChkAutoCheck, L"启动时自动检查", L"Check on startup" },
@@ -106,6 +108,10 @@ namespace
 			L"其余更新已交给 AIMP。\n更新器自身需要在本窗口关闭后安装，窗口即将关闭。",
 			L"Other updates were handed to AIMP.\nThe updater itself must be installed after this window "
 			L"closes; closing now." },
+		{ TextId::ConfirmClearCache, L"将删除下载目录里的全部安装包，已安装的插件不受影响。继续？",
+			L"Delete all downloaded packages? Installed plugins are not affected." },
+		{ TextId::MsgCacheEmpty, L"下载目录里没有安装包。", L"No downloaded packages." },
+		{ TextId::MsgCacheCleared, L"已删除 {0} 个安装包。", L"Deleted {0} package(s)." },
 		{ TextId::ConfirmCloseWhileBusy, L"正在检查或下载更新，确定要停止并关闭吗？",
 			L"Updates are being checked or downloaded. Stop and close?" },
 
