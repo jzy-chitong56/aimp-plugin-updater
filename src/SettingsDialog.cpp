@@ -27,6 +27,8 @@ namespace
 	const int ID_AUTODOWNLOAD = 206;
 	const int ID_AUTOINSTALL = 207;
 	const int ID_LANGLABEL = 104;
+	const UINT kCheckReportMessage = WM_APP + 0x52;
+
 	const int ID_LANGCOMBO = 208;
 	const int ID_CACHEFOLDER = 209;
 	const int ID_CLEARCACHE = 210;
@@ -146,7 +148,8 @@ void SettingsDialog::CreateControls()
 	list = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
 		WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
 		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_LIST, GetModuleHandleW(nullptr), nullptr);
-	ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP);
+	ListView_SetExtendedListViewStyle(list,
+		LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP | LVS_EX_CHECKBOXES);
 
 	const int columnWidths[] = { 320, 100, 110, 300 };
 	for (int i = 0; i < 4; ++i) {
@@ -343,16 +346,12 @@ void SettingsDialog::UpdateButtons()
 	EnableWindow(checkButton, !busy);
 	EnableWindow(updateButton, !busy);
 
-	int selected = ListView_GetNextItem(list, -1, LVNI_SELECTED);
 	bool canUpdate = false;
-	if (selected >= 0) {
-		LVITEMW item = {};
-		item.mask = LVIF_PARAM;
-		item.iItem = selected;
-		if (ListView_GetItem(list, &item) && item.lParam >= 0 && (size_t)item.lParam < items.size()) {
-			const UpdateItem& current = items[(size_t)item.lParam];
-			canUpdate = current.matched && (current.status == ItemStatus::UpdateAvailable ||
-				current.status == ItemStatus::Unknown || current.status == ItemStatus::Failed);
+	const int rows = (std::min)((int)items.size(), ListView_GetItemCount(list));
+	for (int i = 0; i < rows; ++i) {
+		if (ListView_GetCheckState(list, i) && items[i].downloadable) {
+			canUpdate = true;
+			break;
 		}
 	}
 	EnableWindow(updateButton, !busy && canUpdate);
@@ -387,6 +386,15 @@ void SettingsDialog::Refresh()
 		ListView_SetItemText(list, i, 2, const_cast<wchar_t*>(latest.c_str()));
 		ListView_SetItemText(list, i, 3, const_cast<wchar_t*>(current.statusText.c_str()));
 	}
+
+	// 默认全选：只有用户手动取消过的才不勾
+	suppressCheckEvents = true;
+	for (int i = 0; i < (int)items.size() && i < ListView_GetItemCount(list); ++i) {
+		const bool actionable = items[i].downloadable && items[i].status != ItemStatus::Downloaded;
+		const bool checked = actionable && excluded.find(items[i].local.folder) == excluded.end();
+		ListView_SetCheckState(list, i, checked);
+	}
+	suppressCheckEvents = false;
 
 	int updatable = 0, downloaded = 0;
 	for (const UpdateItem& item : items) {
@@ -425,31 +433,98 @@ void SettingsDialog::Refresh()
 
 void SettingsDialog::OnUpdateSelected()
 {
-	int selected = ListView_GetNextItem(list, -1, LVNI_SELECTED);
-	if (selected < 0)
-		return;
-
 	std::vector<UpdateItem> items;
-	UpdateState state;
-	updater.Snapshot(items, state);
-	if (state.busy)
+	UpdateState snapshotState;
+	updater.Snapshot(items, snapshotState);
+	if (snapshotState.busy)
 		return;
 
-	LVITEMW item = {};
-	item.mask = LVIF_PARAM;
-	item.iItem = selected;
-	if (!ListView_GetItem(list, &item))
-		return;
-	if (item.lParam < 0 || (size_t)item.lParam >= items.size())
-		return;
+	std::vector<std::wstring> folders;
+	const int rows = (std::min)((int)items.size(), ListView_GetItemCount(list));
+	for (int i = 0; i < rows; ++i) {
+		if (!items[i].downloadable || items[i].status == ItemStatus::Downloaded)
+			continue;
+		if (!ListView_GetCheckState(list, i))
+			continue;
+		folders.push_back(items[i].local.folder);
+	}
 
-	const UpdateItem& current = items[(size_t)item.lParam];
-	if (!current.matched)
+	if (folders.empty()) {
+		MessageBoxW(window, Tr(TextId::MsgSelectPlugin), Tr(TextId::AppTitle), MB_ICONINFORMATION);
 		return;
+	}
 
-	std::wstring folder = current.local.folder;
-	StartWorker([this, folder]() { updater.DownloadOne(folder); });
+	StartWorker([this, folders]() {
+		for (const std::wstring& folder : folders) {
+			if (!updater.DownloadOne(folder))
+				break;
+		}
+	});
 }
+
+void SettingsDialog::OnCheck()
+{
+	StartWorker([this]() {
+		updater.Check();
+		PostMessageW(window, kCheckReportMessage, 0, 0);
+	});
+}
+
+void SettingsDialog::OnIgnoreSelected(const std::wstring& folder, bool ignore)
+{
+	updater.SetIgnored(folder, ignore);
+	updater.RefreshTexts();
+	Refresh();
+}
+
+void SettingsDialog::ShowReport()
+{
+	std::vector<UpdateItem> items;
+	UpdateState snapshotState;
+	updater.Snapshot(items, snapshotState);
+
+	int plugins = 0, updatable = 0, downloaded = 0, latest = 0, notInCatalog = 0, ignored = 0,
+		unknown = 0, failed = 0;
+	std::wstring failedNames;
+	for (const UpdateItem& item : items) {
+		if (item.isSelf)
+			continue;
+		++plugins;
+		switch (item.status) {
+		case ItemStatus::UpdateAvailable: ++updatable; break;
+		case ItemStatus::Downloaded: ++downloaded; break;
+		case ItemStatus::UpToDate: ++latest; break;
+		case ItemStatus::NotMatched: ++notInCatalog; break;
+		case ItemStatus::Ignored: ++ignored; break;
+		case ItemStatus::Unknown: ++unknown; break;
+		case ItemStatus::Failed:
+			++failed;
+			if (!failedNames.empty())
+				failedNames += L", ";
+			failedNames += item.local.displayName;
+			break;
+		default: break;
+		}
+	}
+
+	std::wstring text = Format(TextId::ReportChecked, { std::to_wstring(plugins) });
+	auto add = [&](TextId id, int count) {
+		if (count > 0)
+			text += L"\n" + Format(id, { std::to_wstring(count) });
+	};
+	add(TextId::ReportUpdatable, updatable);
+	add(TextId::ReportDownloaded, downloaded);
+	add(TextId::ReportLatest, latest);
+	add(TextId::ReportNotInCatalog, notInCatalog);
+	add(TextId::ReportIgnored, ignored);
+	add(TextId::ReportUnknown, unknown);
+	if (failed > 0)
+		text += L"\n" + Format(TextId::ReportFailed, { std::to_wstring(failed), failedNames });
+	text += L"\n\n" + std::wstring(Tr(TextId::ReportHint));
+
+	MessageBoxW(window, text.c_str(), Tr(TextId::AppTitle), MB_ICONINFORMATION);
+}
+
 
 void SettingsDialog::OnOpenCache()
 {
@@ -569,7 +644,7 @@ LRESULT CALLBACK SettingsDialog::WndProc(HWND hwnd, UINT message, WPARAM wParam,
 			break;
 		switch (LOWORD(wParam)) {
 		case ID_CHECK:
-			self->StartWorker([self]() { self->updater.Check(); });
+			self->OnCheck();
 			return 0;
 		case ID_UPDATE:
 			self->OnUpdateSelected();
@@ -617,6 +692,24 @@ LRESULT CALLBACK SettingsDialog::WndProc(HWND hwnd, UINT message, WPARAM wParam,
 		NMHDR* header = reinterpret_cast<NMHDR*>(lParam);
 		if (header->idFrom == ID_LIST) {
 			if (header->code == LVN_ITEMCHANGED) {
+				NMLISTVIEW* change = reinterpret_cast<NMLISTVIEW*>(lParam);
+				if (!self->suppressCheckEvents && change->iItem >= 0 &&
+					((change->uOldState ^ change->uNewState) & LVIS_STATEIMAGEMASK) != 0) {
+					std::vector<UpdateItem> items;
+					UpdateState snapshotState;
+					self->updater.Snapshot(items, snapshotState);
+					LVITEMW entry = {};
+					entry.mask = LVIF_PARAM;
+					entry.iItem = change->iItem;
+					if (ListView_GetItem(self->list, &entry) && entry.lParam >= 0 &&
+						(size_t)entry.lParam < items.size()) {
+						const std::wstring folder = items[(size_t)entry.lParam].local.folder;
+						if (ListView_GetCheckState(self->list, change->iItem))
+							self->excluded.erase(folder);
+						else
+							self->excluded.insert(folder);
+					}
+				}
 				self->UpdateButtons();
 				return 0;
 			}
@@ -626,6 +719,44 @@ LRESULT CALLBACK SettingsDialog::WndProc(HWND hwnd, UINT message, WPARAM wParam,
 			}
 		}
 		break;
+	}
+
+	case WM_CONTEXTMENU: {
+		if (!self || (HWND)wParam != self->list)
+			break;
+
+		LVHITTESTINFO hit = {};
+		hit.pt.x = GET_X_LPARAM(lParam);
+		hit.pt.y = GET_Y_LPARAM(lParam);
+		ListView_SubItemHitTest(self->list, &hit);
+		if (hit.iItem < 0)
+			return 0;
+
+		ListView_SetItemState(self->list, hit.iItem, LVIS_SELECTED | LVIS_FOCUSED,
+			LVIS_SELECTED | LVIS_FOCUSED);
+
+		std::vector<UpdateItem> items;
+		UpdateState snapshotState;
+		self->updater.Snapshot(items, snapshotState);
+		LVITEMW entry = {};
+		entry.mask = LVIF_PARAM;
+		entry.iItem = hit.iItem;
+		if (!ListView_GetItem(self->list, &entry) || entry.lParam < 0 ||
+			(size_t)entry.lParam >= items.size())
+			return 0;
+
+		const std::wstring folder = items[(size_t)entry.lParam].local.folder;
+		const bool ignored = self->updater.IsIgnored(folder);
+
+		HMENU menu = CreatePopupMenu();
+		AppendMenuW(menu, MF_STRING, 1, ignored ? Tr(TextId::MenuRestore) : Tr(TextId::MenuIgnore));
+		const POINT point = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+		const int command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0,
+			hwnd, nullptr);
+		DestroyMenu(menu);
+		if (command == 1)
+			self->OnIgnoreSelected(folder, !ignored);
+		return 0;
 	}
 
 	case WM_CLOSE: {
@@ -655,6 +786,11 @@ LRESULT CALLBACK SettingsDialog::WndProc(HWND hwnd, UINT message, WPARAM wParam,
 	}
 
 	default:
+		if (message == kCheckReportMessage) {
+			if (self && !self->closing)
+				self->ShowReport();
+			return 0;
+		}
 		if (message == kUpdaterNotifyMessage) {
 			if (self && !self->closing)
 				self->Refresh();
