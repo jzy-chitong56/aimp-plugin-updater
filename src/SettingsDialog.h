@@ -33,6 +33,8 @@ private:
 	void OnLanguageChanged();
 
 	int Scale(int value) const;
+	int MeasureText(HWND control, const std::wstring& text) const;
+	int ControlWidth(HWND control, int minimum, int padding) const;
 	static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
 	static void RegisterWindowClass();
 

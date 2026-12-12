@@ -162,12 +162,24 @@ namespace
 	}
 }
 
-void Updater::Initialize(const std::wstring& profile, const std::wstring& plugins,
+void Updater::Initialize(const std::wstring& profile, const std::vector<std::wstring>& pluginDirs,
 	const std::wstring& module, const std::wstring& moduleFile,
 	bool is64Bit, const std::wstring& self)
 {
 	profileDir = JoinPath(profile, L"PluginUpdater");
-	pluginsDir = StripTrailingSlashes(plugins);
+	pluginsDir = pluginDirs.empty() ? std::wstring() : StripTrailingSlashes(pluginDirs.front());
+	for (const std::wstring& dir : pluginDirs) {
+		const std::wstring normalized = StripTrailingSlashes(dir);
+		bool duplicate = false;
+		for (const std::wstring& existing : pluginDirectories) {
+			if (_wcsicmp(existing.c_str(), normalized.c_str()) == 0) {
+				duplicate = true;
+				break;
+			}
+		}
+		if (!normalized.empty() && !duplicate)
+			pluginDirectories.push_back(normalized);
+	}
 	cacheDir = JoinPath(profileDir, L"cache");
 	moduleDir = module;
 	modulePath = moduleFile;
@@ -292,7 +304,7 @@ bool Updater::FetchCatalog()
 
 bool Updater::EvaluateItems(bool allowNetwork)
 {
-	std::vector<LocalPlugin> locals = ScanInstalledPlugins(pluginsDir);
+	std::vector<LocalPlugin> locals = ScanInstalledPlugins(pluginDirectories);
 	std::vector<UpdateItem> result;
 	result.reserve(locals.size() + 1);
 
@@ -750,6 +762,14 @@ void Updater::RefreshTexts()
 	Notify();
 }
 
+std::wstring Updater::PluginsSignature() const
+{
+	std::wstring result;
+	for (const std::wstring& dir : pluginDirectories)
+		result += dir + L"=" + TreeSignature(dir) + L";";
+	return result;
+}
+
 bool Updater::WaitForInstallChange(const std::wstring& before, int timeoutMs,
 	const std::function<void()>& pump)
 {
@@ -760,7 +780,7 @@ bool Updater::WaitForInstallChange(const std::wstring& before, int timeoutMs,
 			pump();
 		if (cancelFlag)
 			return false;
-		if (TreeSignature(pluginsDir) != before)
+		if (PluginsSignature() != before)
 			return true;
 	}
 	return false;
@@ -811,7 +831,7 @@ bool Updater::InstallDownloaded(std::wstring& error, const std::function<void()>
 		SetPhase(Format(TextId::PhaseInstallHandoff, { progress }), names[i],
 			(int)(i * 100 / packages.size()));
 
-		const std::wstring before = TreeSignature(pluginsDir);
+		const std::wstring before = PluginsSignature();
 		std::wstring oneError;
 		if (!InstallPackage(packages[i], oneError)) {
 			allOk = false;

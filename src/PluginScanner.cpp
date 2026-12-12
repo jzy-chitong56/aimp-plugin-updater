@@ -105,52 +105,90 @@ bool ReadDllVersion(const std::wstring& path, Version& version, std::wstring& ve
 	return true;
 }
 
-std::vector<LocalPlugin> ScanInstalledPlugins(const std::wstring& pluginsDir)
+namespace
 {
-	std::vector<LocalPlugin> result;
-	if (!DirExists(pluginsDir))
-		return result;
+	void ScanPluginDirectory(const std::wstring& pluginsDir, std::vector<LocalPlugin>& result)
+	{
+		if (!DirExists(pluginsDir))
+			return;
 
-	for (const std::wstring& folder : ListSubDirs(pluginsDir)) {
-		if (!folder.empty() && folder[0] == L'.')
-			continue;
+		for (const std::wstring& folder : ListSubDirs(pluginsDir)) {
+			if (!folder.empty() && folder[0] == L'.')
+				continue;
 
-		LocalPlugin plugin;
-		plugin.folder = folder;
-		plugin.folderPath = JoinPath(pluginsDir, folder);
+			LocalPlugin plugin;
+			plugin.folder = folder;
+			plugin.folderPath = JoinPath(pluginsDir, folder);
 
-		std::vector<std::wstring> dlls = FindFiles(plugin.folderPath, L".dll");
-		std::vector<std::wstring> dlls64 = FindFiles(JoinPath(plugin.folderPath, L"x64"), L".dll");
-		plugin.has32 = !dlls.empty();
-		plugin.has64 = !dlls64.empty();
+			std::vector<std::wstring> dlls = FindFiles(plugin.folderPath, L".dll");
+			std::vector<std::wstring> dlls64 = FindFiles(JoinPath(plugin.folderPath, L"x64"), L".dll");
+			plugin.has32 = !dlls.empty();
+			plugin.has64 = !dlls64.empty();
 
-		std::wstring dllPath;
-		for (const std::wstring& candidate : dlls) {
-			VersionInfo info = ReadVersionInfo(candidate);
-			if (info.version.valid) {
-				dllPath = candidate;
+			std::wstring dllPath;
+			for (const std::wstring& candidate : dlls) {
+				VersionInfo info = ReadVersionInfo(candidate);
+				if (info.version.valid) {
+					dllPath = candidate;
+					plugin.versionText = info.versionText;
+					plugin.version = info.version;
+					break;
+				}
+			}
+			if (dllPath.empty() && !dlls.empty())
+				dllPath = dlls.front();
+			if (dllPath.empty() && !dlls64.empty())
+				dllPath = dlls64.front();
+
+			if (dllPath.empty())
+				continue;
+
+			VersionInfo info = ReadVersionInfo(dllPath);
+			if (plugin.versionText.empty()) {
 				plugin.versionText = info.versionText;
 				plugin.version = info.version;
-				break;
 			}
+			plugin.displayName = !info.productName.empty() ? info.productName :
+				(!info.fileDescription.empty() ? info.fileDescription : folder);
+
+			result.push_back(plugin);
 		}
-		if (dllPath.empty() && !dlls.empty())
-			dllPath = dlls.front();
-		if (dllPath.empty() && !dlls64.empty())
-			dllPath = dlls64.front();
 
-		if (dllPath.empty())
-			continue;
+		// AIMP 也允许插件直接以 Plugins\xxx.dll 的形式安装
+		for (const std::wstring& dllPath : FindFiles(pluginsDir, L".dll")) {
+			LocalPlugin plugin;
+			plugin.folder = BaseName(dllPath);
+			plugin.folderPath = pluginsDir;
+			plugin.has32 = true;
 
-		VersionInfo info = ReadVersionInfo(dllPath);
-		if (plugin.versionText.empty()) {
+			VersionInfo info = ReadVersionInfo(dllPath);
 			plugin.versionText = info.versionText;
 			plugin.version = info.version;
+			plugin.displayName = !info.productName.empty() ? info.productName :
+				(!info.fileDescription.empty() ? info.fileDescription : plugin.folder);
+			result.push_back(plugin);
 		}
-		plugin.displayName = !info.productName.empty() ? info.productName :
-			(!info.fileDescription.empty() ? info.fileDescription : folder);
+	}
+}
 
-		result.push_back(plugin);
+std::vector<LocalPlugin> ScanInstalledPlugins(const std::vector<std::wstring>& pluginDirectories)
+{
+	std::vector<LocalPlugin> result;
+	for (const std::wstring& pluginsDir : pluginDirectories) {
+		std::vector<LocalPlugin> scanned;
+		ScanPluginDirectory(pluginsDir, scanned);
+
+		for (const LocalPlugin& plugin : scanned) {
+			bool duplicate = false;
+			for (const LocalPlugin& existing : result) {
+				if (_wcsicmp(existing.folder.c_str(), plugin.folder.c_str()) == 0) {
+					duplicate = true;
+					break;
+				}
+			}
+			if (!duplicate)
+				result.push_back(plugin);
+		}
 	}
 
 	std::sort(result.begin(), result.end(), [](const LocalPlugin& a, const LocalPlugin& b) {

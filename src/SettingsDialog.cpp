@@ -65,6 +65,34 @@ int SettingsDialog::Scale(int value) const
 	return MulDiv(value, dpi, 96);
 }
 
+int SettingsDialog::MeasureText(HWND control, const std::wstring& text) const
+{
+	std::wstring value = text;
+	if (value.empty()) {
+		const int length = GetWindowTextLengthW(control);
+		value.resize((size_t)length + 1);
+		GetWindowTextW(control, &value[0], length + 1);
+		value.resize((size_t)length);
+	}
+
+	HDC dc = GetDC(control);
+	if (!dc)
+		return (int)value.size() * Scale(8);
+	HFONT font = reinterpret_cast<HFONT>(SendMessageW(control, WM_GETFONT, 0, 0));
+	HGDIOBJ oldFont = font ? SelectObject(dc, font) : nullptr;
+	SIZE size = {};
+	GetTextExtentPoint32W(dc, value.c_str(), (int)value.size(), &size);
+	if (oldFont)
+		SelectObject(dc, oldFont);
+	ReleaseDC(control, dc);
+	return size.cx;
+}
+
+int SettingsDialog::ControlWidth(HWND control, int minimum, int padding) const
+{
+	return (std::max)(Scale(minimum), MeasureText(control, std::wstring()) + Scale(padding));
+}
+
 void SettingsDialog::RegisterWindowClass()
 {
 	static bool registered = false;
@@ -95,13 +123,13 @@ void SettingsDialog::ShowModal(HWND parentWindow)
 
 	RECT parentRect = {};
 	GetWindowRect(parentWindow, &parentRect);
-	int width = Scale(1000);
+	int width = Scale(1040);
 	int height = Scale(560);
 	int x = parentRect.left + ((parentRect.right - parentRect.left) - width) / 2;
 	int y = parentRect.top + ((parentRect.bottom - parentRect.top) - height) / 2;
 
 	window = CreateWindowExW(WS_EX_DLGMODALFRAME, kWindowClass, Tr(TextId::AppTitle),
-		WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN,
+		WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN,
 		x, y, width, height, parentWindow, nullptr, GetModuleHandleW(nullptr), this);
 	if (!window)
 		return;
@@ -248,6 +276,7 @@ void SettingsDialog::UpdateTexts()
 	const std::wstring setting = CurrentLanguageSetting();
 	ComboBox_SetCurSel(langCombo, setting == L"zh" ? 1 : (setting == L"en" ? 2 : 0));
 
+	PostMessageW(window, WM_SIZE, 0, 0);
 	Refresh();
 }
 
@@ -275,53 +304,76 @@ void SettingsDialog::Layout()
 	const int buttonHeight = Scale(28);
 	const int rowHeight = Scale(20);
 	const int gap = Scale(6);
+	const int width = client.right - client.left;
+	const int height = client.bottom - client.top;
+	const int right = width - margin;
+	const int checkTop = margin - Scale(2);
 
-	int width = client.right - client.left;
-	int height = client.bottom - client.top;
-
-	int right = width - margin;
-	int checkTop = margin - Scale(2);
-
-	const int comboWidth = Scale(136);
-	const int labelWidth = Scale(50);
+	// 顶部右侧控件按当前语言的真实文字宽度排列，避免英文画出控件边界。
+	int comboWidth = Scale(136);
+	for (TextId id : { TextId::LangAuto, TextId::LangZh, TextId::LangEn })
+		comboWidth = (std::max)(comboWidth, MeasureText(langCombo, Tr(id)) + Scale(38));
+	const int labelWidth = ControlWidth(langLabel, 50, 4);
+	const int downloadWidth = ControlWidth(autoDownloadBox, 142, 24);
+	const int autoCheckWidth = ControlWidth(autoCheckBox, 142, 24);
 	const int comboX = right - comboWidth;
+	const int labelX = comboX - gap - labelWidth;
+	const int downloadX = labelX - gap - downloadWidth;
+	const int autoCheckX = downloadX - gap - autoCheckWidth;
 	MoveWindow(langCombo, comboX, checkTop, comboWidth, Scale(200), TRUE);
-	MoveWindow(langLabel, comboX - gap - labelWidth, checkTop + Scale(3), labelWidth, rowHeight, TRUE);
+	MoveWindow(langLabel, labelX, checkTop + Scale(3), labelWidth, rowHeight, TRUE);
+	MoveWindow(autoDownloadBox, downloadX, checkTop, downloadWidth, rowHeight, TRUE);
+	MoveWindow(autoCheckBox, autoCheckX, checkTop, autoCheckWidth, rowHeight, TRUE);
+	MoveWindow(summary, margin, margin, (std::max)(Scale(80), autoCheckX - margin - gap), rowHeight, TRUE);
 
-	const int downloadBoxX = comboX - gap - labelWidth - gap - Scale(142);
-	const int autoCheckX = downloadBoxX - gap - Scale(142);
-	MoveWindow(autoDownloadBox, downloadBoxX, checkTop, Scale(142), rowHeight, TRUE);
-	MoveWindow(autoCheckBox, autoCheckX, checkTop, Scale(142), rowHeight, TRUE);
-	MoveWindow(summary, margin, margin, autoCheckX - margin - gap, rowHeight, TRUE);
-
-	int buttonsY = height - margin - buttonHeight;
-	int statusY = buttonsY - gap - rowHeight;
-	int progressY = statusY - gap - Scale(18);
-	int listY = margin + rowHeight + gap;
+	// 主操作与目录操作分成两行，英文再长也不会挤出窗口。
+	const int utilityY = height - margin - buttonHeight;
+	const int buttonsY = utilityY - gap - buttonHeight;
+	const int statusY = buttonsY - gap - rowHeight;
+	const int progressY = statusY - gap - Scale(18);
+	const int listY = margin + rowHeight + gap;
 	int listHeight = progressY - gap - listY;
-	if (listHeight < Scale(120))
-		listHeight = Scale(120);
+	if (listHeight < Scale(100))
+		listHeight = Scale(100);
 
 	MoveWindow(list, margin, listY, width - margin * 2, listHeight, TRUE);
 	MoveWindow(progress, margin, progressY, width - margin * 2, Scale(18), TRUE);
 	MoveWindow(status, margin, statusY, width - margin * 2, rowHeight, TRUE);
 
 	int x = margin;
-	MoveWindow(checkButton, x, buttonsY, Scale(96), buttonHeight, TRUE);
-	x += Scale(96) + gap;
-	MoveWindow(updateButton, x, buttonsY, Scale(96), buttonHeight, TRUE);
-	x += Scale(96) + gap;
-	MoveWindow(installButton, x, buttonsY, Scale(112), buttonHeight, TRUE);
-	x += Scale(112) + gap;
-	MoveWindow(folderButton, x, buttonsY, Scale(118), buttonHeight, TRUE);
-	x += Scale(118) + gap;
-	MoveWindow(cacheButton, x, buttonsY, Scale(118), buttonHeight, TRUE);
-	x += Scale(118) + gap;
-	MoveWindow(clearButton, x, buttonsY, Scale(104), buttonHeight, TRUE);
+	auto placeButton = [&](HWND button, int minimum) {
+		const int buttonWidth = ControlWidth(button, minimum, 26);
+		MoveWindow(button, x, buttonsY, buttonWidth, buttonHeight, TRUE);
+		x += buttonWidth + gap;
+	};
+	placeButton(checkButton, 96);
+	placeButton(updateButton, 96);
+	placeButton(installButton, 112);
 
-	MoveWindow(closeButton, right - Scale(88), buttonsY, Scale(88), buttonHeight, TRUE);
-	MoveWindow(autoInstallBox, right - Scale(88) - gap - Scale(176), buttonsY + Scale(4), Scale(176),
-		rowHeight, TRUE);
+	const int autoInstallWidth = ControlWidth(autoInstallBox, 176, 24);
+	MoveWindow(autoInstallBox, x, buttonsY + Scale(4), autoInstallWidth, rowHeight, TRUE);
+	const int closeWidth = ControlWidth(closeButton, 88, 26);
+	MoveWindow(closeButton, right - closeWidth, buttonsY, closeWidth, buttonHeight, TRUE);
+
+	x = margin;
+	auto placeUtility = [&](HWND button, int minimum) {
+		const int buttonWidth = ControlWidth(button, minimum, 26);
+		MoveWindow(button, x, utilityY, buttonWidth, buttonHeight, TRUE);
+		x += buttonWidth + gap;
+	};
+	placeUtility(folderButton, 118);
+	placeUtility(cacheButton, 118);
+	placeUtility(clearButton, 104);
+
+	// 状态列吃掉剩余空间，长文本仍由 ListView 的省略号和提示框处理。
+	const int listWidth = width - margin * 2 - Scale(2);
+	const int localWidth = (std::max)(Scale(100), MeasureText(list, Tr(TextId::ColLocal)) + Scale(24));
+	const int latestWidth = (std::max)(Scale(110), MeasureText(list, Tr(TextId::ColLatest)) + Scale(24));
+	const int nameWidth = (std::max)(Scale(220), listWidth * 34 / 100);
+	ListView_SetColumnWidth(list, 0, nameWidth);
+	ListView_SetColumnWidth(list, 1, localWidth);
+	ListView_SetColumnWidth(list, 2, latestWidth);
+	ListView_SetColumnWidth(list, 3, (std::max)(Scale(120), listWidth - nameWidth - localWidth - latestWidth));
 }
 
 void SettingsDialog::StartWorker(std::function<void()> task)
@@ -380,6 +432,7 @@ void SettingsDialog::Refresh()
 
 	for (int i = 0; i < (int)items.size(); ++i) {
 		const UpdateItem& current = items[i];
+		ListView_SetItemText(list, i, 0, const_cast<wchar_t*>(current.local.displayName.c_str()));
 		std::wstring localVersion = current.local.versionText.empty() ? L"—" : current.local.versionText;
 		std::wstring latest = current.latestVersionText.empty() ? L"—" : current.latestVersionText;
 		ListView_SetItemText(list, i, 1, const_cast<wchar_t*>(localVersion.c_str()));

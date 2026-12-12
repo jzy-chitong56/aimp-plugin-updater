@@ -3,6 +3,7 @@
 #include <atomic>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "apiCore.h"
 #include "apiMUI.h"
@@ -123,6 +124,13 @@ public:
 		if (pluginsDir.empty() || profileDir.empty())
 			return E_FAIL;
 
+		std::vector<std::wstring> pluginDirectories = { pluginsDir };
+		wchar_t aimpExe[MAX_PATH] = {};
+		GetModuleFileNameW(nullptr, aimpExe, _countof(aimpExe));
+		const std::wstring programPlugins = JoinPath(DirName(aimpExe), L"Plugins");
+		if (_wcsicmp(StripTrailingSlashes(pluginsDir).c_str(), programPlugins.c_str()) != 0)
+			pluginDirectories.push_back(programPlugins);
+
 		selfFolder = BaseName(g_moduleDir);
 		if (_wcsicmp(selfFolder.c_str(), L"x64") == 0)
 			selfFolder = BaseName(DirName(g_moduleDir));
@@ -130,7 +138,7 @@ public:
 		wchar_t moduleFile[MAX_PATH] = {};
 		GetModuleFileNameW(g_instance, moduleFile, _countof(moduleFile));
 
-		updater.Initialize(profileDir, pluginsDir, g_moduleDir, moduleFile, sizeof(void*) == 8, selfFolder);
+		updater.Initialize(profileDir, pluginDirectories, g_moduleDir, moduleFile, sizeof(void*) == 8, selfFolder);
 
 		InitLanguage(updater.GetConfig().GetString(L"general", L"Language", L"auto"),
 			GetAimpLanguageName(core));

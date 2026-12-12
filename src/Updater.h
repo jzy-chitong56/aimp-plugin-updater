@@ -54,7 +54,7 @@ const UINT kUpdaterNotifyMessage = WM_APP + 0x51;
 class Updater
 {
 public:
-	void Initialize(const std::wstring& profileDir, const std::wstring& pluginsDir,
+	void Initialize(const std::wstring& profileDir, const std::vector<std::wstring>& pluginDirectories,
 		const std::wstring& moduleDir, const std::wstring& modulePath,
 		bool is64Bit, const std::wstring& selfFolder);
 	void SetNotifyWindow(HWND window) { notifyWindow = window; }
@@ -95,6 +95,7 @@ private:
 	bool DownloadItem(UpdateItem& item);
 	bool CheckSelfUpdate();
 	bool InstallPackage(const std::wstring& packagePath, std::wstring& error);
+	std::wstring PluginsSignature() const;
 	bool WaitForInstallChange(const std::wstring& before, int timeoutMs,
 		const std::function<void()>& pump);
 	void SetPhase(const std::wstring& phase, const std::wstring& detail, int percent);
@@ -102,6 +103,7 @@ private:
 
 	std::wstring profileDir;
 	std::wstring pluginsDir;
+	std::vector<std::wstring> pluginDirectories;
 	std::wstring cacheDir;
 	std::wstring moduleDir;
 	std::wstring modulePath;
