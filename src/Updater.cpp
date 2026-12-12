@@ -406,6 +406,20 @@ bool Updater::EvaluateItems(bool allowNetwork)
 			}
 		}
 
+		// 允许下载的条件：目录里有记录、位数兼容、且不是“已最新/未找到”
+		if (best) {
+			const bool archOk = is64 ? best->SupportsX64() : best->SupportsX86();
+			item.downloadable = archOk && (item.status == ItemStatus::UpdateAvailable ||
+				item.status == ItemStatus::Unknown || item.status == ItemStatus::Downloaded ||
+				item.status == ItemStatus::Failed);
+		}
+
+		if (IsIgnored(local.folder)) {
+			item.status = ItemStatus::Ignored;
+			item.statusText = Tr(TextId::StIgnored);
+			item.downloadable = false;
+		}
+
 		// 已有下载好的包（上次没安装）
 		std::wstring package = JoinPath(cacheDir, std::to_wstring(item.catalog.id) + L".aimppack");
 		if (item.matched && item.status == ItemStatus::UpdateAvailable && FileExists(package)) {
@@ -669,7 +683,7 @@ bool Updater::DownloadOne(const std::wstring& folder)
 				break;
 			}
 		}
-		if (item.local.folder.empty() || !item.matched)
+		if (item.local.folder.empty() || !item.matched || IsIgnored(item.local.folder))
 			return false;
 		if (item.status == ItemStatus::Downloaded)
 			return true;
@@ -872,6 +886,16 @@ int Updater::ClearCache()
 		FindClose(find);
 	}
 	return deleted;
+}
+
+bool Updater::IsIgnored(const std::wstring& folder) const
+{
+	return config.GetBool(L"ignore", folder.c_str(), false);
+}
+
+void Updater::SetIgnored(const std::wstring& folder, bool ignored)
+{
+	config.SetBool(L"ignore", folder.c_str(), ignored);
 }
 
 bool Updater::HasSelfUpdate() const
