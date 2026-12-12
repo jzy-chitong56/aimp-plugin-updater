@@ -23,6 +23,8 @@ private:
 	void OnUpdateSelected();
 	void OnInstall();
 	void PumpMessages();
+	void UpdateTexts();
+	void OnLanguageChanged();
 
 	int Scale(int value) const;
 	static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
@@ -43,6 +45,8 @@ private:
 	HWND autoCheckBox = nullptr;
 	HWND autoDownloadBox = nullptr;
 	HWND autoInstallBox = nullptr;
+	HWND langLabel = nullptr;
+	HWND langCombo = nullptr;
 
 	std::thread worker;
 	bool closing = false;
