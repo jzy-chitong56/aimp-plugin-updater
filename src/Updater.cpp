@@ -467,6 +467,8 @@ bool Updater::EvaluateItems(bool allowNetwork)
 		self.statusText = selfManifestUrl.empty() ? Tr(TextId::SelfNoSource) : Tr(TextId::SelfNotChecked);
 	}
 
+	self.downloadable = self.status == ItemStatus::UpdateAvailable && !selfDownloadUrl.empty();
+
 	{
 		std::wstring selfPackage = JoinPath(cacheDir, L"self.aimppack");
 		if (self.status == ItemStatus::UpdateAvailable && FileExists(selfPackage)) {
@@ -724,19 +726,14 @@ bool Updater::InstallPackage(const std::wstring& packagePath, std::wstring& erro
 		return false;
 	}
 
-	// 交给 AIMP 官方安装程序（.aimppack 关联），由 AIMP 自己解包并加载插件
-	SHELLEXECUTEINFOW info = {};
-	info.cbSize = sizeof(info);
-	info.fMask = SEE_MASK_NOASYNC;
-	info.lpVerb = L"open";
-	info.lpFile = packagePath.c_str();
-	info.nShow = SW_SHOWNORMAL;
-	if (ShellExecuteExW(&info) && (INT_PTR)info.hInstApp > 32)
-		return true;
-
-	// 没注册关联时，直接让当前 AIMP 打开这个包
+	// 直接交给当前 AIMP.exe，绕过系统文件关联，避免弹出“选择应用程序”。
 	wchar_t exePath[MAX_PATH] = {};
 	GetModuleFileNameW(nullptr, exePath, _countof(exePath));
+	if (exePath[0] == L'\0') {
+		error = Format(TextId::ErrHandoffFailed, { std::to_wstring(GetLastError()) });
+		return false;
+	}
+
 	std::wstring commandLine = L"\"" + std::wstring(exePath) + L"\" \"" + packagePath + L"\"";
 
 	STARTUPINFOW startup = {};
@@ -794,6 +791,7 @@ bool Updater::InstallDownloaded(std::wstring& error, const std::function<void()>
 		std::lock_guard<std::mutex> lock(mutex);
 		if (state.busy)
 			return false;
+		cancelFlag = false;
 		state.busy = true;
 		state.failed = 0;
 		state.detail.clear();
@@ -939,9 +937,16 @@ bool Updater::InstallSelf(bool delayed, std::wstring& error)
 	if (!delayed)
 		return InstallPackage(package, error);
 
-	// 延迟几秒再交给系统关联：此时本窗口已关闭、DLL 调用栈已退出，
-	// AIMP 卸载旧插件不会打断正在执行的更新器代码。
-	std::wstring commandLine = L"cmd.exe /c ping -n 4 127.0.0.1 >nul & start \"\" \"" + package + L"\"";
+	// 延迟几秒再调用当前 AIMP.exe：此时本窗口已关闭、DLL 调用栈已退出，
+	// 不使用文件关联，避免系统弹出“选择应用程序”。
+	wchar_t exePath[MAX_PATH] = {};
+	GetModuleFileNameW(nullptr, exePath, _countof(exePath));
+	if (exePath[0] == L'\0') {
+		error = Format(TextId::ErrSelfLaunchFailed, { std::to_wstring(GetLastError()) });
+		return false;
+	}
+	std::wstring commandLine = L"cmd.exe /c ping -n 4 127.0.0.1 >nul & start \"\" \"" +
+		std::wstring(exePath) + L"\" \"" + package + L"\"";
 	STARTUPINFOW startup = {};
 	startup.cb = sizeof(startup);
 	startup.dwFlags = STARTF_USESHOWWINDOW;

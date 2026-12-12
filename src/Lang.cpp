@@ -109,6 +109,10 @@ namespace
 			L"其余更新已交给 AIMP。\n更新器自身需要在本窗口关闭后安装，窗口即将关闭。",
 			L"Other updates were handed to AIMP.\nThe updater itself must be installed after this window "
 			L"closes; closing now." },
+		{ TextId::MsgNoCheckedUpdate,
+			L"勾选的插件当前没有可下载的更新。请先检查更新，并选择状态为“可更新”或“版本未知”的插件。",
+			L"The checked plugins have no downloadable update. Check for updates first and select "
+			L"plugins marked as update available or unknown version." },
 		{ TextId::ConfirmClearCache, L"将删除下载目录里的全部安装包，已安装的插件不受影响。继续？",
 			L"Delete all downloaded packages? Installed plugins are not affected." },
 		{ TextId::MsgCacheEmpty, L"下载目录里没有安装包。", L"No downloaded packages." },

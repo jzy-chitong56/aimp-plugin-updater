@@ -32,7 +32,7 @@ enum class TextId
 
 	SelfName, SelfNoSource, SelfNotChecked,
 
-	MsgNoDownloadPending, ConfirmInstall, MsgSelfWillClose, MsgSelectPlugin,
+	MsgNoDownloadPending, ConfirmInstall, MsgSelfWillClose, MsgSelectPlugin, MsgNoCheckedUpdate,
 	ConfirmClearCache, MsgCacheEmpty, MsgCacheCleared,
 	ConfirmCloseWhileBusy,
 
