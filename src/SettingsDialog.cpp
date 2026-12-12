@@ -1,5 +1,6 @@
 #include "SettingsDialog.h"
 
+#include "Lang.h"
 #include "Util.h"
 
 #include <commctrl.h>
@@ -12,7 +13,6 @@
 namespace
 {
 	const wchar_t* kWindowClass = L"AIMPPluginUpdaterSettings";
-	const wchar_t* kWindowTitle = L"AIMP 插件更新器";
 
 	const int ID_LIST = 100;
 	const int ID_PROGRESS = 101;
@@ -26,6 +26,8 @@ namespace
 	const int ID_AUTOCHECK = 205;
 	const int ID_AUTODOWNLOAD = 206;
 	const int ID_AUTOINSTALL = 207;
+	const int ID_LANGLABEL = 104;
+	const int ID_LANGCOMBO = 208;
 
 	HBRUSH WindowBrush()
 	{
@@ -94,7 +96,7 @@ void SettingsDialog::ShowModal(HWND parentWindow)
 	int x = parentRect.left + ((parentRect.right - parentRect.left) - width) / 2;
 	int y = parentRect.top + ((parentRect.bottom - parentRect.top) - height) / 2;
 
-	window = CreateWindowExW(WS_EX_DLGMODALFRAME, kWindowClass, kWindowTitle,
+	window = CreateWindowExW(WS_EX_DLGMODALFRAME, kWindowClass, Tr(TextId::AppTitle),
 		WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN,
 		x, y, width, height, parentWindow, nullptr, GetModuleHandleW(nullptr), this);
 	if (!window)
@@ -144,13 +146,11 @@ void SettingsDialog::CreateControls()
 		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_LIST, GetModuleHandleW(nullptr), nullptr);
 	ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP);
 
-	struct Column { const wchar_t* text; int width; };
-	const Column columns[] = { { L"插件", 320 }, { L"本地版本", 100 }, { L"最新版本", 110 }, { L"状态", 300 } };
+	const int columnWidths[] = { 320, 100, 110, 300 };
 	for (int i = 0; i < 4; ++i) {
 		LVCOLUMNW column = {};
-		column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
-		column.pszText = const_cast<wchar_t*>(columns[i].text);
-		column.cx = Scale(columns[i].width);
+		column.mask = LVCF_WIDTH | LVCF_SUBITEM;
+		column.cx = Scale(columnWidths[i]);
 		column.iSubItem = i;
 		ListView_InsertColumn(list, i, &column);
 	}
@@ -163,29 +163,35 @@ void SettingsDialog::CreateControls()
 	summary = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_ENDELLIPSIS,
 		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_SUMMARY, GetModuleHandleW(nullptr), nullptr);
 
-	status = CreateWindowExW(0, L"STATIC", L"就绪", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_ENDELLIPSIS,
+	status = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_ENDELLIPSIS,
 		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_STATUS, GetModuleHandleW(nullptr), nullptr);
 
-	checkButton = CreateWindowExW(0, L"BUTTON", L"检查更新", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+	checkButton = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
 		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_CHECK, GetModuleHandleW(nullptr), nullptr);
-	updateButton = CreateWindowExW(0, L"BUTTON", L"更新所选", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+	updateButton = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
 		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_UPDATE, GetModuleHandleW(nullptr), nullptr);
-	installButton = CreateWindowExW(0, L"BUTTON", L"安装已下载", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+	installButton = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
 		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_INSTALL, GetModuleHandleW(nullptr), nullptr);
-	folderButton = CreateWindowExW(0, L"BUTTON", L"打开插件目录", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+	folderButton = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
 		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_FOLDER, GetModuleHandleW(nullptr), nullptr);
-	closeButton = CreateWindowExW(0, L"BUTTON", L"关闭", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+	closeButton = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
 		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_CLOSE, GetModuleHandleW(nullptr), nullptr);
 
-	autoCheckBox = CreateWindowExW(0, L"BUTTON", L"启动时自动检查",
+	autoCheckBox = CreateWindowExW(0, L"BUTTON", L"",
 		WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
 		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_AUTOCHECK, GetModuleHandleW(nullptr), nullptr);
-	autoDownloadBox = CreateWindowExW(0, L"BUTTON", L"自动下载新版本",
+	autoDownloadBox = CreateWindowExW(0, L"BUTTON", L"",
 		WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
 		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_AUTODOWNLOAD, GetModuleHandleW(nullptr), nullptr);
-	autoInstallBox = CreateWindowExW(0, L"BUTTON", L"自动安装（调 AIMP 安装）",
+	autoInstallBox = CreateWindowExW(0, L"BUTTON", L"",
 		WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
 		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_AUTOINSTALL, GetModuleHandleW(nullptr), nullptr);
+
+	langLabel = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_RIGHT,
+		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_LANGLABEL, GetModuleHandleW(nullptr), nullptr);
+	langCombo = CreateWindowExW(0, L"COMBOBOX", L"",
+		WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
+		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_LANGCOMBO, GetModuleHandleW(nullptr), nullptr);
 
 	Config& config = updater.GetConfig();
 	Button_SetCheck(autoCheckBox, config.GetBool(L"general", L"AutoCheck", true) ? BST_CHECKED : BST_UNCHECKED);
@@ -194,9 +200,59 @@ void SettingsDialog::CreateControls()
 
 	if (font) {
 		for (HWND control : { list, progress, summary, status, checkButton, updateButton, installButton,
-			folderButton, closeButton, autoCheckBox, autoDownloadBox, autoInstallBox })
+			folderButton, closeButton, autoCheckBox, autoDownloadBox, autoInstallBox, langLabel, langCombo })
 			SendMessageW(control, WM_SETFONT, (WPARAM)font, TRUE);
 	}
+
+	UpdateTexts();
+}
+
+void SettingsDialog::UpdateTexts()
+{
+	SetWindowTextW(window, Tr(TextId::AppTitle));
+	SetWindowTextW(checkButton, Tr(TextId::BtnCheck));
+	SetWindowTextW(updateButton, Tr(TextId::BtnUpdateSelected));
+	SetWindowTextW(installButton, Tr(TextId::BtnInstall));
+	SetWindowTextW(folderButton, Tr(TextId::BtnOpenFolder));
+	SetWindowTextW(closeButton, Tr(TextId::BtnClose));
+	SetWindowTextW(autoCheckBox, Tr(TextId::ChkAutoCheck));
+	SetWindowTextW(autoDownloadBox, Tr(TextId::ChkAutoDownload));
+	SetWindowTextW(autoInstallBox, Tr(TextId::ChkAutoInstall));
+	SetWindowTextW(langLabel, Tr(TextId::LangLabel));
+
+	const TextId columnIds[] = { TextId::ColPlugin, TextId::ColLocal, TextId::ColLatest, TextId::ColStatus };
+	for (int i = 0; i < 4; ++i) {
+		LVCOLUMNW column = {};
+		column.mask = LVCF_TEXT;
+		column.pszText = const_cast<wchar_t*>(Tr(columnIds[i]));
+		ListView_SetColumn(list, i, &column);
+	}
+
+	// 用文案刷新时重建下拉项，保证“跟随 AIMP”等标签跟着语言走
+	ComboBox_ResetContent(langCombo);
+	ComboBox_AddString(langCombo, Tr(TextId::LangAuto));
+	ComboBox_AddString(langCombo, Tr(TextId::LangZh));
+	ComboBox_AddString(langCombo, Tr(TextId::LangEn));
+
+	const std::wstring setting = CurrentLanguageSetting();
+	ComboBox_SetCurSel(langCombo, setting == L"zh" ? 1 : (setting == L"en" ? 2 : 0));
+
+	Refresh();
+}
+
+void SettingsDialog::OnLanguageChanged()
+{
+	int index = ComboBox_GetCurSel(langCombo);
+	if (index < 0 || index > 2)
+		return;
+
+	static const wchar_t* kSettings[] = { L"auto", L"zh", L"en" };
+	const std::wstring setting = kSettings[index];
+
+	ApplyLanguageSetting(setting);
+	updater.GetConfig().SetString(L"general", L"Language", setting);
+	updater.RefreshTexts();
+	UpdateTexts();
 }
 
 void SettingsDialog::Layout()
@@ -214,11 +270,15 @@ void SettingsDialog::Layout()
 
 	int right = width - margin;
 	int checkTop = margin - Scale(2);
-	int installBoxX = right - Scale(172);
-	int downloadBoxX = installBoxX - gap - Scale(142);
-	int autoCheckX = downloadBoxX - gap - Scale(142);
 
-	MoveWindow(autoInstallBox, installBoxX, checkTop, Scale(172), rowHeight, TRUE);
+	const int comboWidth = Scale(136);
+	const int labelWidth = Scale(50);
+	const int comboX = right - comboWidth;
+	MoveWindow(langCombo, comboX, checkTop, comboWidth, Scale(200), TRUE);
+	MoveWindow(langLabel, comboX - gap - labelWidth, checkTop + Scale(3), labelWidth, rowHeight, TRUE);
+
+	const int downloadBoxX = comboX - gap - labelWidth - gap - Scale(142);
+	const int autoCheckX = downloadBoxX - gap - Scale(142);
 	MoveWindow(autoDownloadBox, downloadBoxX, checkTop, Scale(142), rowHeight, TRUE);
 	MoveWindow(autoCheckBox, autoCheckX, checkTop, Scale(142), rowHeight, TRUE);
 	MoveWindow(summary, margin, margin, autoCheckX - margin - gap, rowHeight, TRUE);
@@ -245,6 +305,8 @@ void SettingsDialog::Layout()
 	MoveWindow(folderButton, x, buttonsY, Scale(118), buttonHeight, TRUE);
 
 	MoveWindow(closeButton, right - Scale(88), buttonsY, Scale(88), buttonHeight, TRUE);
+	MoveWindow(autoInstallBox, right - Scale(88) - gap - Scale(176), buttonsY + Scale(4), Scale(176),
+		rowHeight, TRUE);
 }
 
 void SettingsDialog::StartWorker(std::function<void()> task)
@@ -327,16 +389,16 @@ void SettingsDialog::Refresh()
 			++pluginCount;
 	}
 
-	std::wstring summaryText = L"已安装 " + std::to_wstring(pluginCount) + L" 个插件";
+	std::wstring summaryText = Format(TextId::SummaryInstalled, { std::to_wstring(pluginCount) });
 	if (updatable)
-		summaryText += L" · " + std::to_wstring(updatable) + L" 个有新版本";
+		summaryText += L" · " + Format(TextId::SummaryUpdatable, { std::to_wstring(updatable) });
 	if (downloaded)
-		summaryText += L" · " + std::to_wstring(downloaded) + L" 个已下载待安装";
+		summaryText += L" · " + Format(TextId::SummaryDownloaded, { std::to_wstring(downloaded) });
 	if (!state.lastCheck.empty())
-		summaryText += L" · 上次检查 " + state.lastCheck;
+		summaryText += L" · " + Format(TextId::SummaryLastCheck, { state.lastCheck });
 	SetWindowTextW(summary, summaryText.c_str());
 
-	std::wstring statusText = state.phase;
+	std::wstring statusText = state.phase.empty() ? Tr(TextId::PhaseReady) : state.phase;
 	if (!state.detail.empty())
 		statusText += L" · " + state.detail;
 	if (state.busy && state.percent > 0 && state.percent < 100)
@@ -403,14 +465,12 @@ void SettingsDialog::OnInstall()
 {
 	int downloaded = updater.DownloadedCount();
 	if (downloaded <= 0) {
-		MessageBoxW(window, L"没有已下载的更新。先点“检查更新”下载。", kWindowTitle, MB_ICONINFORMATION);
+		MessageBoxW(window, Tr(TextId::MsgNoDownloadPending), Tr(TextId::AppTitle), MB_ICONINFORMATION);
 		return;
 	}
 
-	std::wstring message = L"将把 " + std::to_wstring(downloaded) +
-		L" 个安装包逐个交给 AIMP 官方安装程序，不需要重启。\n\n"
-		L"每次交一个，等 AIMP 装完（插件目录发生变化）再交下一个。继续吗？";
-	if (MessageBoxW(window, message.c_str(), kWindowTitle, MB_ICONQUESTION | MB_YESNO) != IDYES)
+	std::wstring message = Format(TextId::ConfirmInstall, { std::to_wstring(downloaded) });
+	if (MessageBoxW(window, message.c_str(), Tr(TextId::AppTitle), MB_ICONQUESTION | MB_YESNO) != IDYES)
 		return;
 
 	std::wstring error;
@@ -418,12 +478,12 @@ void SettingsDialog::OnInstall()
 	bool selfPending = updater.HasSelfUpdate();
 
 	if (!installed && !selfPending && !error.empty())
-		MessageBoxW(window, error.c_str(), kWindowTitle, MB_ICONERROR);
+		MessageBoxW(window, error.c_str(), Tr(TextId::AppTitle), MB_ICONERROR);
 
 	if (selfPending) {
 		MessageBoxW(window,
-			L"其余更新已交给 AIMP。\n更新器自身需要在本窗口关闭后安装，窗口即将关闭。",
-			kWindowTitle, MB_ICONINFORMATION);
+			Tr(TextId::MsgSelfWillClose),
+			Tr(TextId::AppTitle), MB_ICONINFORMATION);
 		updater.InstallSelf(true, error);
 		closing = true;
 		DestroyWindow(window);
@@ -496,6 +556,10 @@ LRESULT CALLBACK SettingsDialog::WndProc(HWND hwnd, UINT message, WPARAM wParam,
 			self->updater.GetConfig().SetBool(L"general", L"AutoDownload",
 				Button_GetCheck(self->autoDownloadBox) == BST_CHECKED);
 			return 0;
+		case ID_LANGCOMBO:
+			if (HIWORD(wParam) == CBN_SELCHANGE)
+				self->OnLanguageChanged();
+			return 0;
 		case ID_AUTOINSTALL:
 			self->updater.GetConfig().SetBool(L"general", L"AutoInstall",
 				Button_GetCheck(self->autoInstallBox) == BST_CHECKED);
@@ -530,7 +594,7 @@ LRESULT CALLBACK SettingsDialog::WndProc(HWND hwnd, UINT message, WPARAM wParam,
 		UpdateState state;
 		self->updater.Snapshot(items, state);
 		if (state.busy) {
-			if (MessageBoxW(hwnd, L"正在检查或下载更新，确定要停止并关闭吗？", kWindowTitle,
+			if (MessageBoxW(hwnd, Tr(TextId::ConfirmCloseWhileBusy), Tr(TextId::AppTitle),
 				MB_ICONQUESTION | MB_YESNO) != IDYES)
 				return 0;
 			self->updater.Cancel();
