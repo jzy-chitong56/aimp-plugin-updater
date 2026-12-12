@@ -1,7 +1,7 @@
-AIMP 插件更新器 1.0.1
+AIMP 插件更新器 1.1.0
 
 安装
-  选项 → 插件 → 安装，选择 aimp_plugin_updater-1.0.1.aimppack。
+  选项 → 插件 → 安装，选择 aimp_plugin_updater-1.1.0.aimppack。
   首次装上后重启一次 AIMP，让它把插件加载进来。
 
 使用
@@ -10,6 +10,11 @@ AIMP 插件更新器 1.0.1
   检查每次都联网取目录，不做缓存。
   下载是静默的；安装交给 AIMP 官方安装器完成（不用退出 AIMP），
   多个包会逐个交：装完一个、插件目录真的变了，才交下一个。
+
+语言
+  右上角可切换：跟随 AIMP / 简体中文 / English。
+  默认“跟随 AIMP”，AIMP 界面不是简体中文时统一用英文。
+  选择记在 updater.ini 的 [general] Language。
 
 配置
   %AppData%\AIMP\PluginUpdater\updater.ini
