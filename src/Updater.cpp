@@ -823,6 +823,8 @@ bool Updater::InstallDownloaded(std::wstring& error, const std::function<void()>
 				}
 			}
 		}
+		// 确认装好才删包；失败/超时的留着自己重试
+		DeleteFileW(packages[i].c_str());
 		Notify();
 	}
 
@@ -838,6 +840,38 @@ bool Updater::InstallDownloaded(std::wstring& error, const std::function<void()>
 	}
 	Notify();
 	return allOk;
+}
+
+int Updater::ClearCache()
+{
+	bool keepSelf = false;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		for (const UpdateItem& item : items) {
+			if (item.isSelf && item.status == ItemStatus::Downloaded) {
+				keepSelf = true;
+				break;
+			}
+		}
+	}
+
+	int deleted = 0;
+	WIN32_FIND_DATAW data = {};
+	const std::wstring pattern = JoinPath(cacheDir, L"*.aimppack");
+	HANDLE find = FindFirstFileW(pattern.c_str(), &data);
+	if (find != INVALID_HANDLE_VALUE) {
+		do {
+			if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+				continue;
+			// 自身更新已经排好队，包不能删
+			if (keepSelf && _wcsicmp(data.cFileName, L"self.aimppack") == 0)
+				continue;
+			if (DeleteFileW(JoinPath(cacheDir, data.cFileName).c_str()))
+				++deleted;
+		} while (FindNextFileW(find, &data));
+		FindClose(find);
+	}
+	return deleted;
 }
 
 bool Updater::HasSelfUpdate() const
