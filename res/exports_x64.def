@@ -1,0 +1,3 @@
+LIBRARY aimp_plugin_updater
+EXPORTS
+    AIMPPluginGetHeader
