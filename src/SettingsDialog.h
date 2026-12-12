@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <functional>
+#include <set>
 #include <thread>
 
 #include "Updater.h"
@@ -22,6 +23,9 @@ private:
 	void UpdateButtons();
 	void OnUpdateSelected();
 	void OnInstall();
+	void OnCheck();
+	void ShowReport();
+	void OnIgnoreSelected(const std::wstring& folder, bool ignore);
 	void OnOpenCache();
 	void OnClearCache();
 	void PumpMessages();
@@ -51,6 +55,8 @@ private:
 	HWND autoInstallBox = nullptr;
 	HWND langLabel = nullptr;
 	HWND langCombo = nullptr;
+	std::set<std::wstring> excluded;   // 被用户取消勾选的插件
+	bool suppressCheckEvents = false;
 
 	std::thread worker;
 	bool closing = false;
