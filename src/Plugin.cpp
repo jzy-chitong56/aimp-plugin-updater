@@ -143,6 +143,11 @@ public:
 		GetModuleFileNameW(nullptr, aimpExe, _countof(aimpExe));
 		addPluginDirectory(JoinPath(DirName(aimpExe), L"Plugins"));
 
+		// 某些安装方式下进程路径会指向启动器；AIMP 的 Langs 目录也能反推出安装根目录。
+		const std::wstring langsDir = GetCorePath(core, AIMP_CORE_PATH_LANGS);
+		if (!langsDir.empty())
+			addPluginDirectory(JoinPath(DirName(langsDir), L"Plugins"));
+
 		std::wstring modulePlugins = DirName(g_moduleDir);
 		if (_wcsicmp(BaseName(g_moduleDir).c_str(), L"x64") == 0)
 			modulePlugins = DirName(modulePlugins);

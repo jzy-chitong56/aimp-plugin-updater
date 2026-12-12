@@ -107,6 +107,18 @@ bool ReadDllVersion(const std::wstring& path, Version& version, std::wstring& ve
 
 namespace
 {
+	void FindNestedDlls(const std::wstring& dir, std::vector<std::wstring>& result)
+	{
+		std::vector<std::wstring> files = FindFiles(dir, L".dll");
+		result.insert(result.end(), files.begin(), files.end());
+		for (const std::wstring& folder : ListSubDirs(dir)) {
+			const std::wstring path = JoinPath(dir, folder);
+			const DWORD attributes = GetFileAttributesW(path.c_str());
+			if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0)
+				FindNestedDlls(path, result);
+		}
+	}
+
 	void ScanPluginDirectory(const std::wstring& pluginsDir, std::vector<LocalPlugin>& result)
 	{
 		if (!DirExists(pluginsDir))
@@ -139,6 +151,12 @@ namespace
 				dllPath = dlls.front();
 			if (dllPath.empty() && !dlls64.empty())
 				dllPath = dlls64.front();
+			if (dllPath.empty()) {
+				std::vector<std::wstring> nested;
+				FindNestedDlls(plugin.folderPath, nested);
+				if (!nested.empty())
+					dllPath = nested.front();
+			}
 
 			if (dllPath.empty())
 				continue;
@@ -175,7 +193,7 @@ std::vector<LocalPlugin> ScanInstalledPlugins(const std::vector<std::wstring>& p
 {
 	std::vector<LocalPlugin> result;
 	for (const std::wstring& pluginsDir : pluginDirectories) {
-		std::vector<LocalPlugin> scanned;
+		std::vector<std::wstring> scanned;
 		ScanPluginDirectory(pluginsDir, scanned);
 
 		for (const LocalPlugin& plugin : scanned) {
