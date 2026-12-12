@@ -74,6 +74,9 @@ public:
 	void Snapshot(std::vector<UpdateItem>& items, UpdateState& state) const;
 	int DownloadedCount() const;
 	const std::wstring& PluginsDir() const { return pluginsDir; }
+	const std::wstring& CacheDir() const { return cacheDir; }
+	// 删除下载目录里所有安装包，返回删除数量
+	int ClearCache();
 	// 语言切换后重算列表文案（不联网）
 	void RefreshTexts();
 	Config& GetConfig() { return config; }
