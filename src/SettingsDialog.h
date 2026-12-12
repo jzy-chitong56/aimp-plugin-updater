@@ -22,6 +22,8 @@ private:
 	void UpdateButtons();
 	void OnUpdateSelected();
 	void OnInstall();
+	void OnOpenCache();
+	void OnClearCache();
 	void PumpMessages();
 	void UpdateTexts();
 	void OnLanguageChanged();
@@ -41,6 +43,8 @@ private:
 	HWND updateButton = nullptr;
 	HWND installButton = nullptr;
 	HWND folderButton = nullptr;
+	HWND cacheButton = nullptr;
+	HWND clearButton = nullptr;
 	HWND closeButton = nullptr;
 	HWND autoCheckBox = nullptr;
 	HWND autoDownloadBox = nullptr;
