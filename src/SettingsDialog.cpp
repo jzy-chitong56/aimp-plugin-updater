@@ -809,10 +809,22 @@ LRESULT CALLBACK SettingsDialog::WndProc(HWND hwnd, UINT message, WPARAM wParam,
 			(size_t)entry.lParam >= items.size())
 			return 0;
 
-		const std::wstring folder = items[(size_t)entry.lParam].local.folder;
+		const UpdateItem& selected = items[(size_t)entry.lParam];
+		const std::wstring folder = selected.local.folder;
 		const bool ignored = self->updater.IsIgnored(folder);
 
+		std::wstring releaseUrl;
+		if (!selected.isSelf && selected.matched) {
+			if (!selected.catalog.topicPath.empty())
+				releaseUrl = L"https://aimp.ru" + selected.catalog.topicPath;
+			else if (selected.catalog.id > 0)
+				releaseUrl = L"https://aimp.ru/?do=catalog&os=desktop&id=2&rec_id=" +
+					std::to_wstring(selected.catalog.id);
+		}
+
 		HMENU menu = CreatePopupMenu();
+		AppendMenuW(menu, MF_STRING | (releaseUrl.empty() ? MF_GRAYED : 0), 2, Tr(TextId::MenuOpenRelease));
+		AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 		AppendMenuW(menu, MF_STRING, 1, ignored ? Tr(TextId::MenuRestore) : Tr(TextId::MenuIgnore));
 		const POINT point = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
 		const int command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0,
@@ -820,6 +832,8 @@ LRESULT CALLBACK SettingsDialog::WndProc(HWND hwnd, UINT message, WPARAM wParam,
 		DestroyMenu(menu);
 		if (command == 1)
 			self->OnIgnoreSelected(folder, !ignored);
+		else if (command == 2 && !releaseUrl.empty())
+			ShellExecuteW(hwnd, L"open", releaseUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 		return 0;
 	}
 

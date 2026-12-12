@@ -39,7 +39,7 @@ enum class TextId
 	ErrNoDownloadUrl, ErrInstallTimeout, ErrInstallCanceled, ErrPackageMissing,
 	ErrHandoffFailed, ErrNoSelfPackage, ErrSelfLaunchFailed, ErrNothingDownloaded,
 
-	MenuIgnore, MenuRestore,
+	MenuIgnore, MenuRestore, MenuOpenRelease,
 	ReportChecked, ReportUpdatable, ReportDownloaded, ReportLatest,
 	ReportNotInCatalog, ReportIgnored, ReportFailed, ReportUnknown, ReportHint, ReportScanDirs,
 

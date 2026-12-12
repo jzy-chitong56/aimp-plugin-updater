@@ -131,6 +131,7 @@ namespace
 		{ TextId::ErrNothingDownloaded, L"没有已下载的更新", L"Nothing downloaded yet" },
 
 		{ TextId::MenuIgnore, L"不再检查此插件", L"Ignore this plugin" },
+		{ TextId::MenuOpenRelease, L"打开发布页", L"Open release page" },
 		{ TextId::MenuRestore, L"恢复检查", L"Resume checking" },
 
 		{ TextId::ReportChecked, L"检查完成，共 {0} 个插件", L"Check finished, {0} plugin(s) in total" },
@@ -142,7 +143,8 @@ namespace
 		{ TextId::ReportFailed, L"· 下载/安装失败 {0} 个：{1}", L"· {0} download/install failure(s): {1}" },
 		{ TextId::ReportUnknown, L"· 版本无法判断 {0} 个", L"· {0} with unknown version" },
 		{ TextId::ReportScanDirs, L"实际扫描目录：\n{0}", L"Folders actually scanned:\n{0}" },
-		{ TextId::ReportHint, L"列表里右键可把插件加入忽略名单。", L"Right-click a row to add that plugin to the ignore list." },
+		{ TextId::ReportHint, L"右键可打开发布页或把插件加入忽略名单。",
+			L"Right-click to open a release page or ignore a plugin." },
 
 		{ TextId::PluginShortDesc, L"自动检查并安装 aimp.ru 插件目录中的新版本",
 			L"Checks the aimp.ru catalog and installs plugin updates" },
