@@ -1,0 +1,7 @@
+build*/
+dist/
+sdk/
+sdk_tmp/
+sdk.zip
+*.aimppack
+*.zip
