@@ -39,7 +39,7 @@ struct UpdateItem
 
 struct UpdateState
 {
-	std::wstring phase = L"就绪";
+	std::wstring phase;
 	std::wstring detail;
 	std::wstring lastCheck;
 	int percent = 0;
@@ -74,6 +74,8 @@ public:
 	void Snapshot(std::vector<UpdateItem>& items, UpdateState& state) const;
 	int DownloadedCount() const;
 	const std::wstring& PluginsDir() const { return pluginsDir; }
+	// 语言切换后重算列表文案（不联网）
+	void RefreshTexts();
 	Config& GetConfig() { return config; }
 	bool Is64Bit() const { return is64; }
 	const std::wstring& SelfManifestUrl() const { return selfManifestUrl; }
