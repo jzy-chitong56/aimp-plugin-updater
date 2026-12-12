@@ -28,6 +28,8 @@ namespace
 	const int ID_AUTOINSTALL = 207;
 	const int ID_LANGLABEL = 104;
 	const int ID_LANGCOMBO = 208;
+	const int ID_CACHEFOLDER = 209;
+	const int ID_CLEARCACHE = 210;
 
 	HBRUSH WindowBrush()
 	{
@@ -91,7 +93,7 @@ void SettingsDialog::ShowModal(HWND parentWindow)
 
 	RECT parentRect = {};
 	GetWindowRect(parentWindow, &parentRect);
-	int width = Scale(900);
+	int width = Scale(1000);
 	int height = Scale(560);
 	int x = parentRect.left + ((parentRect.right - parentRect.left) - width) / 2;
 	int y = parentRect.top + ((parentRect.bottom - parentRect.top) - height) / 2;
@@ -174,6 +176,10 @@ void SettingsDialog::CreateControls()
 		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_INSTALL, GetModuleHandleW(nullptr), nullptr);
 	folderButton = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
 		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_FOLDER, GetModuleHandleW(nullptr), nullptr);
+	cacheButton = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_CACHEFOLDER, GetModuleHandleW(nullptr), nullptr);
+	clearButton = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_CLEARCACHE, GetModuleHandleW(nullptr), nullptr);
 	closeButton = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
 		0, 0, 0, 0, window, (HMENU)(INT_PTR)ID_CLOSE, GetModuleHandleW(nullptr), nullptr);
 
@@ -200,7 +206,7 @@ void SettingsDialog::CreateControls()
 
 	if (font) {
 		for (HWND control : { list, progress, summary, status, checkButton, updateButton, installButton,
-			folderButton, closeButton, autoCheckBox, autoDownloadBox, autoInstallBox, langLabel, langCombo })
+			folderButton, cacheButton, clearButton, closeButton, autoCheckBox, autoDownloadBox, autoInstallBox, langLabel, langCombo })
 			SendMessageW(control, WM_SETFONT, (WPARAM)font, TRUE);
 	}
 
@@ -214,6 +220,8 @@ void SettingsDialog::UpdateTexts()
 	SetWindowTextW(updateButton, Tr(TextId::BtnUpdateSelected));
 	SetWindowTextW(installButton, Tr(TextId::BtnInstall));
 	SetWindowTextW(folderButton, Tr(TextId::BtnOpenFolder));
+	SetWindowTextW(cacheButton, Tr(TextId::BtnOpenCache));
+	SetWindowTextW(clearButton, Tr(TextId::BtnClearCache));
 	SetWindowTextW(closeButton, Tr(TextId::BtnClose));
 	SetWindowTextW(autoCheckBox, Tr(TextId::ChkAutoCheck));
 	SetWindowTextW(autoDownloadBox, Tr(TextId::ChkAutoDownload));
@@ -303,6 +311,10 @@ void SettingsDialog::Layout()
 	MoveWindow(installButton, x, buttonsY, Scale(112), buttonHeight, TRUE);
 	x += Scale(112) + gap;
 	MoveWindow(folderButton, x, buttonsY, Scale(118), buttonHeight, TRUE);
+	x += Scale(118) + gap;
+	MoveWindow(cacheButton, x, buttonsY, Scale(118), buttonHeight, TRUE);
+	x += Scale(118) + gap;
+	MoveWindow(clearButton, x, buttonsY, Scale(104), buttonHeight, TRUE);
 
 	MoveWindow(closeButton, right - Scale(88), buttonsY, Scale(88), buttonHeight, TRUE);
 	MoveWindow(autoInstallBox, right - Scale(88) - gap - Scale(176), buttonsY + Scale(4), Scale(176),
@@ -345,6 +357,7 @@ void SettingsDialog::UpdateButtons()
 	}
 	EnableWindow(updateButton, !busy && canUpdate);
 	EnableWindow(installButton, !busy && updater.DownloadedCount() > 0);
+	EnableWindow(clearButton, !busy);
 }
 
 void SettingsDialog::Refresh()
@@ -436,6 +449,28 @@ void SettingsDialog::OnUpdateSelected()
 
 	std::wstring folder = current.local.folder;
 	StartWorker([this, folder]() { updater.DownloadOne(folder); });
+}
+
+void SettingsDialog::OnOpenCache()
+{
+	ShellExecuteW(nullptr, L"open", updater.CacheDir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+void SettingsDialog::OnClearCache()
+{
+	if (MessageBoxW(window, Tr(TextId::ConfirmClearCache), Tr(TextId::AppTitle),
+		MB_ICONQUESTION | MB_YESNO) != IDYES)
+		return;
+
+	const int deleted = updater.ClearCache();
+	if (deleted <= 0) {
+		MessageBoxW(window, Tr(TextId::MsgCacheEmpty), Tr(TextId::AppTitle), MB_ICONINFORMATION);
+	} else {
+		MessageBoxW(window, Format(TextId::MsgCacheCleared, { std::to_wstring(deleted) }).c_str(),
+			Tr(TextId::AppTitle), MB_ICONINFORMATION);
+	}
+	updater.RefreshTexts();
+	Refresh();
 }
 
 void SettingsDialog::PumpMessages()
@@ -555,6 +590,12 @@ LRESULT CALLBACK SettingsDialog::WndProc(HWND hwnd, UINT message, WPARAM wParam,
 		case ID_AUTODOWNLOAD:
 			self->updater.GetConfig().SetBool(L"general", L"AutoDownload",
 				Button_GetCheck(self->autoDownloadBox) == BST_CHECKED);
+			return 0;
+		case ID_CACHEFOLDER:
+			self->OnOpenCache();
+			return 0;
+		case ID_CLEARCACHE:
+			self->OnClearCache();
 			return 0;
 		case ID_LANGCOMBO:
 			if (HIWORD(wParam) == CBN_SELCHANGE)
