@@ -19,6 +19,7 @@ enum class ItemStatus
 	UpdateAvailable, // 有新版本
 	Downloading,     // 正在下载
 	Downloaded,      // 已下载，等待交给 AIMP 安装
+	Ignored,         // 在忽略名单里，不检查
 	Unknown,         // 无法判断版本
 	Failed           // 出错
 };
@@ -29,6 +30,7 @@ struct UpdateItem
 	CatalogEntry catalog;
 	bool matched = false;
 	bool isSelf = false;      // 更新器自身
+	bool downloadable = false; // 允许下载/手动更新
 	ItemStatus status = ItemStatus::NotMatched;
 	std::wstring latestVersionText;
 	std::wstring statusText;
@@ -75,6 +77,9 @@ public:
 	int DownloadedCount() const;
 	const std::wstring& PluginsDir() const { return pluginsDir; }
 	const std::wstring& CacheDir() const { return cacheDir; }
+	// 忽略名单（本地持久化到 updater.ini 的 [ignore]）
+	bool IsIgnored(const std::wstring& folder) const;
+	void SetIgnored(const std::wstring& folder, bool ignored);
 	// 删除下载目录里所有安装包，返回删除数量
 	int ClearCache();
 	// 语言切换后重算列表文案（不联网）
