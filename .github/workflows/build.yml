@@ -1,0 +1,93 @@
+name: build
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号（留空 = 读 res/plugin.rc 里的 FILEVERSION）"
+        required: false
+        default: ""
+      release:
+        description: "额外创建 GitHub Release 并上传安装包"
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 下载 AIMP SDK 头文件
+        shell: pwsh
+        run: |
+          curl.exe -sSL -o sdk.zip "https://aimp.ru/?do=download.file&id=15"
+          if (-not (Test-Path sdk.zip)) { throw "SDK 下载失败" }
+          Expand-Archive sdk.zip -DestinationPath sdk_tmp -Force
+          New-Item -ItemType Directory -Force -Path sdk | Out-Null
+          Copy-Item "sdk_tmp\Sources\Cpp\*.h" sdk\
+          (Get-ChildItem sdk -Filter *.h).Count
+
+      - name: 配置 x64
+        run: cmake -S . -B build-x64 -DAIMP_SDK_DIR="${{ github.workspace }}/sdk"
+
+      - name: 编译 x64
+        run: cmake --build build-x64 --config Release -j 4
+
+      - name: 配置 x86
+        run: cmake -S . -B build-x86 -A Win32 -DAIMP_SDK_DIR="${{ github.workspace }}/sdk"
+
+      - name: 编译 x86
+        run: cmake --build build-x86 --config Release -j 4
+
+      - name: 打包 aimppack
+        shell: pwsh
+        run: |
+          $ver = "${{ inputs.version }}"
+          if ([string]::IsNullOrWhiteSpace($ver)) {
+            $match = Select-String -Path res/plugin.rc -Pattern 'FILEVERSION\s+([0-9,]+)'
+            $ver = $match.Matches[0].Groups[1].Value -replace ',', '.'
+          }
+          if ($ver -notmatch '^\d+(\.\d+)+$') { throw "版本号不合法：$ver" }
+          "VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+          $out = "dist/aimp_plugin_updater"
+          Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path "$out/x64" | Out-Null
+
+          $x86 = Get-ChildItem -Recurse -Filter aimp_plugin_updater.dll build-x86 |
+            Where-Object { $_.FullName -match '\\x86\\' } | Select-Object -First 1
+          $x64 = Get-ChildItem -Recurse -Filter aimp_plugin_updater.dll build-x64 |
+            Select-Object -First 1
+          if (-not $x86 -or -not $x64) { throw "找不到编译产物" }
+
+          Copy-Item $x86.FullName "$out/aimp_plugin_updater.dll"
+          Copy-Item $x64.FullName "$out/x64/aimp_plugin_updater.dll"
+          Copy-Item packaging/README.txt "$out/README.txt"
+
+          Compress-Archive -Path $out -DestinationPath "aimp_plugin_updater-$ver.zip" -Force
+          Move-Item "aimp_plugin_updater-$ver.zip" "aimp_plugin_updater-$ver.aimppack"
+
+          Get-ChildItem dist -Recurse -File | Select-Object FullName, Length
+          Get-Item "aimp_plugin_updater-$ver.aimppack" | Select-Object Name, Length
+          Get-FileHash "aimp_plugin_updater-$ver.aimppack" -Algorithm SHA256 | Select-Object Hash
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: aimp_plugin_updater-${{ env.VERSION }}
+          path: |
+            aimp_plugin_updater-*.aimppack
+            dist/**
+
+      - name: 创建 Release
+        if: startsWith(github.ref, 'refs/tags/') || inputs.release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}', env.VERSION) }}
+          name: AIMP Plugin Updater ${{ env.VERSION }}
+          files: aimp_plugin_updater-*.aimppack
+          generate_release_notes: true

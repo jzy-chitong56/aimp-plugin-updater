@@ -1,0 +1,23 @@
+AIMP 插件更新器 1.0.1
+
+安装
+  选项 → 插件 → 安装，选择 aimp_plugin_updater-1.0.1.aimppack。
+  首次装上后重启一次 AIMP，让它把插件加载进来。
+
+使用
+  选项 → 插件 → 选中「AIMP 插件更新器」→ 点“设置”。
+  窗口里有：检查更新 / 更新所选 / 安装已下载。
+  检查每次都联网取目录，不做缓存。
+  下载是静默的；安装交给 AIMP 官方安装器完成（不用退出 AIMP），
+  多个包会逐个交：装完一个、插件目录真的变了，才交下一个。
+
+配置
+  %AppData%\AIMP\PluginUpdater\updater.ini
+
+  自身更新源（可选）：
+    [self]
+    ManifestUrl=https://你的地址/updater.txt
+
+  清单内容（ini 或 json 均可）：
+    version=1.1.0
+    url=https://你的地址/aimp_plugin_updater-1.1.0.aimppack
