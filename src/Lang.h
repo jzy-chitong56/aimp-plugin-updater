@@ -28,7 +28,7 @@ enum class TextId
 	StNotInCatalog, StNo32, StNo64, StUpdateTo, StUpToDate, StUpToDateNewer,
 	StLocalUnknown, StNoCatalogVersion, StClickToCompare, StFileChanged,
 	StNoOnlineInfo, StDownloaded, StDownloading, StCanceled, StDownloadFailed,
-	StInstalledByAimp,
+	StInstalledByAimp, StIgnored,
 
 	SelfName, SelfNoSource, SelfNotChecked,
 
@@ -38,6 +38,10 @@ enum class TextId
 
 	ErrNoDownloadUrl, ErrInstallTimeout, ErrInstallCanceled, ErrPackageMissing,
 	ErrHandoffFailed, ErrNoSelfPackage, ErrSelfLaunchFailed, ErrNothingDownloaded,
+
+	MenuIgnore, MenuRestore,
+	ReportChecked, ReportUpdatable, ReportDownloaded, ReportLatest,
+	ReportNotInCatalog, ReportIgnored, ReportFailed, ReportUnknown, ReportHint,
 
 	PluginShortDesc, PluginFullDesc
 };
