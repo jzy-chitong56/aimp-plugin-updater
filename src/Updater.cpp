@@ -1,6 +1,7 @@
 #include "Updater.h"
 
 #include "Http.h"
+#include "Lang.h"
 #include "Util.h"
 
 #include <shellapi.h>
@@ -244,7 +245,8 @@ bool Updater::FetchCatalog()
 		wchar_t url[512];
 		swprintf(url, _countof(url), L"%s/?do=catalog&os=desktop&id=2&pagesize=%d&page=%d", kSiteBase, kPageSize, page);
 
-		SetPhase(L"正在读取在线插件目录", L"第 " + std::to_wstring(page + 1) + L" 页", (std::min)(10 + page * 8, 55));
+		SetPhase(Tr(TextId::PhaseFetchingCatalog), Format(TextId::PhasePageOf, { std::to_wstring(page + 1) }),
+			(std::min)(10 + page * 8, 55));
 
 		std::string html;
 		std::wstring error;
@@ -276,7 +278,7 @@ bool Updater::FetchCatalog()
 	if (fetched.empty()) {
 		std::lock_guard<std::mutex> lock(mutex);
 		state.failed++;
-		state.detail = L"在线目录为空";
+		state.detail = Tr(TextId::PhaseEmptyCatalog);
 		return false;
 	}
 
@@ -343,13 +345,13 @@ bool Updater::EvaluateItems(bool allowNetwork)
 
 		if (!best) {
 			item.status = ItemStatus::NotMatched;
-			item.statusText = L"目录中没有对应记录";
+			item.statusText = Tr(TextId::StNotInCatalog);
 		} else if (!best->SupportsX86() && !is64) {
 			item.status = ItemStatus::Failed;
-			item.statusText = L"该插件不支持 32 位 AIMP";
+			item.statusText = Tr(TextId::StNo32);
 		} else if (is64 && !best->SupportsX64()) {
 			item.status = ItemStatus::Failed;
-			item.statusText = L"该插件不支持 64 位 AIMP";
+			item.statusText = Tr(TextId::StNo64);
 		} else {
 			Version localVersion = local.version;
 			if (!localVersion.valid) {
@@ -362,26 +364,26 @@ bool Updater::EvaluateItems(bool allowNetwork)
 				int compare = CompareVersions(best->version, localVersion);
 				if (compare > 0) {
 					item.status = ItemStatus::UpdateAvailable;
-					item.statusText = L"可更新 " + localVersion.ToString() + L" → " + best->version.ToString();
+					item.statusText = Format(TextId::StUpdateTo, { localVersion.ToString(), best->version.ToString() });
 				} else {
 					item.status = ItemStatus::UpToDate;
-					item.statusText = compare < 0 ? L"已是最新（本地版本更高）" : L"已是最新";
+					item.statusText = compare < 0 ? Tr(TextId::StUpToDateNewer) : Tr(TextId::StUpToDate);
 				}
 			} else if (best->version.valid && !localVersion.valid) {
 				item.status = ItemStatus::Unknown;
-				item.statusText = L"本地版本未知，可手动更新";
+				item.statusText = Tr(TextId::StLocalUnknown);
 			} else {
 				// 目录里没有版本号，只能比对下载文件的指纹
 				std::wstring key = std::to_wstring(best->id);
 				std::wstring stored = config.GetString(L"etag", key.c_str(), L"");
 				if (stored.empty()) {
 					item.status = ItemStatus::Unknown;
-					item.statusText = L"目录无版本号，首次比对需要先更新一次";
+					item.statusText = Tr(TextId::StNoCatalogVersion);
 				} else if (!allowNetwork || cancelFlag) {
 					item.status = ItemStatus::Unknown;
-					item.statusText = L"点击“检查更新”比对文件指纹";
+					item.statusText = Tr(TextId::StClickToCompare);
 				} else {
-					SetPhase(L"正在比对文件指纹", best->title, 60);
+					SetPhase(Tr(TextId::PhaseEtagCompare), best->title, 60);
 
 					std::wstring url = std::wstring(kSiteBase) + best->downloadPath;
 					std::wstring error;
@@ -391,14 +393,14 @@ bool Updater::EvaluateItems(bool allowNetwork)
 					if (HttpGetHeaders(url, headers, error, options) && !headers.etag.empty()) {
 						if (_wcsicmp(headers.etag.c_str(), stored.c_str()) != 0) {
 							item.status = ItemStatus::UpdateAvailable;
-							item.statusText = L"可更新（文件已变化）";
+							item.statusText = Tr(TextId::StFileChanged);
 						} else {
 							item.status = ItemStatus::UpToDate;
-							item.statusText = L"已是最新";
+							item.statusText = Tr(TextId::StUpToDate);
 						}
 					} else {
 						item.status = ItemStatus::Unknown;
-						item.statusText = L"无法获取在线文件信息";
+						item.statusText = Tr(TextId::StNoOnlineInfo);
 					}
 				}
 			}
@@ -408,7 +410,7 @@ bool Updater::EvaluateItems(bool allowNetwork)
 		std::wstring package = JoinPath(cacheDir, std::to_wstring(item.catalog.id) + L".aimppack");
 		if (item.matched && item.status == ItemStatus::UpdateAvailable && FileExists(package)) {
 			item.status = ItemStatus::Downloaded;
-			item.statusText = L"已下载，点击“安装已下载”";
+			item.statusText = Tr(TextId::StDownloaded);
 			item.packagePath = package;
 			item.percent = 100;
 		}
@@ -421,7 +423,7 @@ bool Updater::EvaluateItems(bool allowNetwork)
 	self.isSelf = true;
 	self.matched = true;
 	self.local.folder = selfFolder;
-	self.local.displayName = L"AIMP 插件更新器（自身）";
+	self.local.displayName = Tr(TextId::SelfName);
 	self.local.version = selfVersion;
 	self.local.versionText = selfVersionText.empty() ? L"?" : selfVersionText;
 	self.catalog.title = L"AIMP Plugin Updater";
@@ -429,21 +431,21 @@ bool Updater::EvaluateItems(bool allowNetwork)
 		self.latestVersionText = selfLatestVersion.ToString();
 		if (selfVersion.valid && CompareVersions(selfLatestVersion, selfVersion) > 0) {
 			self.status = ItemStatus::UpdateAvailable;
-			self.statusText = L"可更新 " + selfVersionText + L" → " + selfLatestVersion.ToString();
+			self.statusText = Format(TextId::StUpdateTo, { selfVersionText, selfLatestVersion.ToString() });
 		} else {
 			self.status = ItemStatus::UpToDate;
-			self.statusText = L"已是最新";
+			self.statusText = Tr(TextId::StUpToDate);
 		}
 	} else {
 		self.status = ItemStatus::Unknown;
-		self.statusText = selfManifestUrl.empty() ? L"未配置自身更新源（见 updater.ini）" : L"尚未检查自身更新";
+		self.statusText = selfManifestUrl.empty() ? Tr(TextId::SelfNoSource) : Tr(TextId::SelfNotChecked);
 	}
 
 	{
 		std::wstring selfPackage = JoinPath(cacheDir, L"self.aimppack");
 		if (self.status == ItemStatus::UpdateAvailable && FileExists(selfPackage)) {
 			self.status = ItemStatus::Downloaded;
-			self.statusText = L"已下载，点击“安装已下载”";
+			self.statusText = Tr(TextId::StDownloaded);
 			self.packagePath = selfPackage;
 			self.percent = 100;
 		}
@@ -465,12 +467,12 @@ bool Updater::DownloadItem(UpdateItem& item)
 	const std::wstring url = self ? selfDownloadUrl : (std::wstring(kSiteBase) + item.catalog.downloadPath);
 	const std::wstring packageFile = self ? JoinPath(cacheDir, L"self.aimppack") :
 		JoinPath(cacheDir, std::to_wstring(item.catalog.id) + L".aimppack");
-	const std::wstring title = self ? L"AIMP 插件更新器" : item.catalog.title;
+	const std::wstring title = self ? Tr(TextId::AppTitle) : item.catalog.title;
 
 	if (url.empty()) {
 		std::lock_guard<std::mutex> lock(mutex);
 		state.failed++;
-		state.detail = L"没有可用的下载地址";
+		state.detail = Tr(TextId::ErrNoDownloadUrl);
 		return false;
 	}
 
@@ -488,8 +490,8 @@ bool Updater::DownloadItem(UpdateItem& item)
 		}
 	};
 
-	SetPhase(L"正在下载 " + title, L"", 0);
-	setStatus(ItemStatus::Downloading, L"正在下载…", 0);
+	SetPhase(Format(TextId::PhaseDownloading, { title }), L"", 0);
+	setStatus(ItemStatus::Downloading, Tr(TextId::StDownloading), 0);
 
 	HttpHeaders headers;
 	std::wstring error;
@@ -518,9 +520,9 @@ bool Updater::DownloadItem(UpdateItem& item)
 
 	if (!HttpDownloadFile(url, packageFile, error, options, &headers)) {
 		if (cancelFlag) {
-			setStatus(ItemStatus::UpdateAvailable, L"已取消", 0);
+			setStatus(ItemStatus::UpdateAvailable, Tr(TextId::StCanceled), 0);
 		} else {
-			setStatus(ItemStatus::Failed, L"下载失败：" + error, 0);
+			setStatus(ItemStatus::Failed, Format(TextId::StDownloadFailed, { error }), 0);
 			DeleteFileW(packageFile.c_str());
 		}
 		return false;
@@ -534,7 +536,7 @@ bool Updater::DownloadItem(UpdateItem& item)
 			config.SetString(L"installed", folder.c_str(), item.catalog.version.ToString());
 	}
 
-	setStatus(ItemStatus::Downloaded, L"已下载，点击“安装已下载”", 100);
+	setStatus(ItemStatus::Downloaded, Tr(TextId::StDownloaded), 100);
 	item.status = ItemStatus::Downloaded;
 	item.packagePath = packageFile;
 	return true;
@@ -547,7 +549,7 @@ bool Updater::CheckSelfUpdate()
 	if (cancelFlag)
 		return false;
 
-	SetPhase(L"正在检查更新器自身", L"", 58);
+	SetPhase(Tr(TextId::PhaseSelfCheck), L"", 58);
 
 	std::string text;
 	std::wstring error;
@@ -576,7 +578,7 @@ bool Updater::Check()
 		state.busy = true;
 		state.failed = 0;
 		state.percent = 0;
-		state.phase = L"正在检查更新";
+		state.phase = Tr(TextId::PhaseChecking);
 		state.detail.clear();
 	}
 	cancelFlag = false;
@@ -587,7 +589,7 @@ bool Updater::Check()
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			state.busy = false;
-			state.phase = L"已取消";
+			state.phase = Tr(TextId::PhaseCanceled);
 		}
 		Notify();
 		return false;
@@ -598,7 +600,7 @@ bool Updater::Check()
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			state.busy = false;
-			state.phase = L"已取消";
+			state.phase = Tr(TextId::PhaseCanceled);
 		}
 		Notify();
 		return false;
@@ -646,7 +648,7 @@ bool Updater::Check()
 		std::lock_guard<std::mutex> lock(mutex);
 		state.busy = false;
 		state.percent = 100;
-		state.phase = ok ? L"检查完成" : L"检查失败";
+		state.phase = ok ? Tr(TextId::PhaseChecked) : Tr(TextId::PhaseCheckFailed);
 		state.detail.clear();
 		state.lastCheck = Today();
 	}
@@ -683,7 +685,7 @@ bool Updater::DownloadOne(const std::wstring& folder)
 		state.busy = false;
 		state.percent = 100;
 		state.detail.clear();
-		state.phase = ok ? L"已下载，可以安装" : L"下载失败";
+		state.phase = ok ? Tr(TextId::PhaseDownloaded) : Tr(TextId::PhaseDownloadFailed);
 	}
 	Notify();
 	return ok;
@@ -692,7 +694,7 @@ bool Updater::DownloadOne(const std::wstring& folder)
 bool Updater::InstallPackage(const std::wstring& packagePath, std::wstring& error)
 {
 	if (!FileExists(packagePath)) {
-		error = L"安装包不存在: " + packagePath;
+		error = Format(TextId::ErrPackageMissing, { packagePath });
 		return false;
 	}
 
@@ -724,8 +726,14 @@ bool Updater::InstallPackage(const std::wstring& packagePath, std::wstring& erro
 		return true;
 	}
 
-	error = L"无法把安装包交给 AIMP（错误码 " + std::to_wstring(GetLastError()) + L"）";
+	error = Format(TextId::ErrHandoffFailed, { std::to_wstring(GetLastError()) });
 	return false;
+}
+
+void Updater::RefreshTexts()
+{
+	EvaluateItems(false);
+	Notify();
 }
 
 bool Updater::WaitForInstallChange(const std::wstring& before, int timeoutMs,
@@ -771,7 +779,7 @@ bool Updater::InstallDownloaded(std::wstring& error, const std::function<void()>
 			std::lock_guard<std::mutex> lock(mutex);
 			state.busy = false;
 		}
-		error = L"没有已下载的更新";
+		error = Tr(TextId::ErrNothingDownloaded);
 		Notify();
 		return false;
 	}
@@ -781,12 +789,12 @@ bool Updater::InstallDownloaded(std::wstring& error, const std::function<void()>
 	for (size_t i = 0; i < packages.size(); ++i) {
 		if (cancelFlag) {
 			allOk = false;
-			error = L"安装被取消";
+			error = Tr(TextId::ErrInstallCanceled);
 			break;
 		}
 
 		const std::wstring progress = std::to_wstring(i + 1) + L"/" + std::to_wstring(packages.size());
-		SetPhase(L"交给 AIMP 安装（" + progress + L"）", names[i],
+		SetPhase(Format(TextId::PhaseInstallHandoff, { progress }), names[i],
 			(int)(i * 100 / packages.size()));
 
 		const std::wstring before = TreeSignature(pluginsDir);
@@ -797,12 +805,12 @@ bool Updater::InstallDownloaded(std::wstring& error, const std::function<void()>
 			break;
 		}
 
-		SetPhase(L"等待 AIMP 完成安装（" + progress + L"）",
-			names[i] + L" · 若 AIMP 弹确认框请点安装", (int)(i * 100 / packages.size()));
+		SetPhase(Format(TextId::PhaseInstallWaiting, { progress }),
+			Format(TextId::PhaseInstallWaitHint, { names[i] }), (int)(i * 100 / packages.size()));
 
 		if (!WaitForInstallChange(before, kInstallTimeoutMs, pump)) {
 			allOk = false;
-			error = L"“" + names[i] + L"” 在 60 秒内没有安装完成，后面的包没有继续交给 AIMP";
+			error = Format(TextId::ErrInstallTimeout, { names[i] });
 			break;
 		}
 
@@ -810,7 +818,7 @@ bool Updater::InstallDownloaded(std::wstring& error, const std::function<void()>
 			std::lock_guard<std::mutex> lock(mutex);
 			for (UpdateItem& item : items) {
 				if (!item.isSelf && item.packagePath == packages[i]) {
-					item.statusText = L"已由 AIMP 安装";
+					item.statusText = Tr(TextId::StInstalledByAimp);
 					item.packagePath.clear();
 				}
 			}
@@ -825,7 +833,7 @@ bool Updater::InstallDownloaded(std::wstring& error, const std::function<void()>
 		std::lock_guard<std::mutex> lock(mutex);
 		state.busy = false;
 		state.percent = 100;
-		state.phase = allOk ? L"安装完成，已重新读取本地版本" : L"安装未全部完成";
+		state.phase = allOk ? Tr(TextId::PhaseInstallDone) : Tr(TextId::PhaseInstallIncomplete);
 		state.detail = allOk ? std::wstring() : error;
 	}
 	Notify();
@@ -846,7 +854,7 @@ bool Updater::InstallSelf(bool delayed, std::wstring& error)
 {
 	const std::wstring package = JoinPath(cacheDir, L"self.aimppack");
 	if (!FileExists(package)) {
-		error = L"没有已下载的更新器更新包";
+		error = Tr(TextId::ErrNoSelfPackage);
 		return false;
 	}
 
@@ -867,7 +875,7 @@ bool Updater::InstallSelf(bool delayed, std::wstring& error)
 
 	if (!CreateProcessW(nullptr, buffer.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
 		nullptr, nullptr, &startup, &process)) {
-		error = L"无法启动自身更新（错误码 " + std::to_wstring(GetLastError()) + L"）";
+		error = Format(TextId::ErrSelfLaunchFailed, { std::to_wstring(GetLastError()) });
 		return false;
 	}
 
@@ -878,11 +886,11 @@ bool Updater::InstallSelf(bool delayed, std::wstring& error)
 		std::lock_guard<std::mutex> lock(mutex);
 		for (UpdateItem& item : items) {
 			if (item.isSelf) {
-				item.statusText = L"已安排安装，本窗口关闭后由 AIMP 完成";
+				item.statusText = Tr(TextId::PhaseSelfScheduledHint);
 				item.packagePath.clear();
 			}
 		}
-		state.phase = L"更新器将在窗口关闭后自行安装";
+		state.phase = Tr(TextId::PhaseSelfScheduled);
 		state.detail.clear();
 	}
 	Notify();
