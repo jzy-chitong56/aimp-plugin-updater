@@ -28,6 +28,7 @@ set(PLUGIN_SOURCES
     src/Plugin.cpp
     src/SettingsDialog.cpp
     src/Updater.cpp
+    src/Lang.cpp
     src/Catalog.cpp
     src/Http.cpp
     src/Config.cpp
