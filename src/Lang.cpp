@@ -89,6 +89,7 @@ namespace
 		{ TextId::StCanceled, L"已取消", L"Canceled" },
 		{ TextId::StDownloadFailed, L"下载失败：{0}", L"Download failed: {0}" },
 		{ TextId::StInstalledByAimp, L"已由 AIMP 安装", L"Installed by AIMP" },
+		{ TextId::StIgnored, L"已在忽略名单，不再检查", L"Ignored, no longer checked" },
 
 		{ TextId::SelfName, L"AIMP 插件更新器（自身）", L"AIMP Plugin Updater (itself)" },
 		{ TextId::SelfNoSource, L"未配置自身更新源（见 updater.ini）",
@@ -97,8 +98,8 @@ namespace
 
 		{ TextId::MsgNoDownloadPending, L"没有已下载的更新。先点“检查更新”下载。",
 			L"Nothing downloaded yet. Click “Check for updates” first." },
-		{ TextId::MsgSelectPlugin, L"请先在列表里选中要更新的插件。",
-			L"Select a plugin with an update first." },
+		{ TextId::MsgSelectPlugin, L"请先勾选要更新的插件。",
+			L"Check at least one plugin to update." },
 		{ TextId::ConfirmInstall,
 			L"将把 {0} 个安装包逐个交给 AIMP 官方安装程序，不需要重启。\n\n"
 			L"每次交一个，等 AIMP 装完（插件目录发生变化）再交下一个。继续吗？",
@@ -128,6 +129,19 @@ namespace
 		{ TextId::ErrSelfLaunchFailed, L"无法启动自身更新（错误码 {0}）",
 			L"Cannot start self-update (error {0})" },
 		{ TextId::ErrNothingDownloaded, L"没有已下载的更新", L"Nothing downloaded yet" },
+
+		{ TextId::MenuIgnore, L"不再检查此插件", L"Ignore this plugin" },
+		{ TextId::MenuRestore, L"恢复检查", L"Resume checking" },
+
+		{ TextId::ReportChecked, L"检查完成，共 {0} 个插件", L"Check finished, {0} plugin(s) in total" },
+		{ TextId::ReportUpdatable, L"· 可更新 {0} 个", L"· {0} update(s) available" },
+		{ TextId::ReportDownloaded, L"· 已下载 {0} 个", L"· {0} downloaded" },
+		{ TextId::ReportLatest, L"· 已是最新 {0} 个", L"· {0} up to date" },
+		{ TextId::ReportNotInCatalog, L"· 目录中未找到 {0} 个（已自动忽略）", L"· {0} not found in catalog (ignored automatically)" },
+		{ TextId::ReportIgnored, L"· 忽略名单 {0} 个", L"· {0} ignored by you" },
+		{ TextId::ReportFailed, L"· 下载/安装失败 {0} 个：{1}", L"· {0} download/install failure(s): {1}" },
+		{ TextId::ReportUnknown, L"· 版本无法判断 {0} 个", L"· {0} with unknown version" },
+		{ TextId::ReportHint, L"列表里右键可把插件加入忽略名单。", L"Right-click a row to add that plugin to the ignore list." },
 
 		{ TextId::PluginShortDesc, L"自动检查并安装 aimp.ru 插件目录中的新版本",
 			L"Checks the aimp.ru catalog and installs plugin updates" },
