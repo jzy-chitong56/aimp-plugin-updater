@@ -193,7 +193,7 @@ std::vector<LocalPlugin> ScanInstalledPlugins(const std::vector<std::wstring>& p
 {
 	std::vector<LocalPlugin> result;
 	for (const std::wstring& pluginsDir : pluginDirectories) {
-		std::vector<std::wstring> scanned;
+		std::vector<LocalPlugin> scanned;
 		ScanPluginDirectory(pluginsDir, scanned);
 
 		for (const LocalPlugin& plugin : scanned) {
